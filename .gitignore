@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.bak
+bin/
+obj/
+*.user
+*.dpapi
+*.pem
+*.pfx
+*.key
