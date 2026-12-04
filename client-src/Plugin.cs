@@ -98,7 +98,9 @@ public sealed partial class MenuPlugin : BasePlugin {
   }else if(tab==1){
    foreach(var e in entries.Where(e=>e.kind=="map")){var x=e;Add((e.name==currentMap?"ACTIVE  /  ":"MAP  /  ")+e.name,()=>SwitchMap(x));}
    Add("REFRESH  /  local library",()=>{LoadCatalog();Refresh();});
+  }else if(tab==2&&skyPage){SkyRows();
   }else if(tab==2){
+   Add("SKYBOX / custom skies",()=>{skyPage=true;index=scroll=0;});
    Add($"TIME SCALE       {speed:0.00}x    [−]",()=>SetSpeed(speed-.15f));
    Add($"TIME SCALE       {speed:0.00}x    [+]",()=>SetSpeed(speed+.15f));
    Add($"GRAVITY             {gravity:0.00}x    [−]",()=>SetGravity(gravity-.20f));
@@ -130,7 +132,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   desc!.text=$"PRIVATE RUNTIME    /    {currentMap}    /    {new[]{"GEAR","MAP LIBRARY","SIMULATION","MOD.IO STORE","MULTIPLAYER","TOOLS"}[tab]}";
   footer!.text=$"{message}\nMouse wheel / scrollbar / page buttons  |  F8 close  |  Arrow keys optional   |   {Math.Min(index+1,labels.Count)}/{labels.Count}";
  }
- static void Tab(int v){draggingScroll=false;tab=(v+6)%6;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key, then refresh.";}Refresh();}
+ static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+6)%6;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key, then refresh.";}Refresh();}
  static void Toggle(){draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(panel!=null)panel.SetActive(open);if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
  static void InvokeRow(){if(index<0||index>=actions.Count)return;try{actions[index]();}catch(Exception e){message="Failed: "+e.Message;L.LogError(e);}Refresh();}
  static void Click(IntPtr wnd){
@@ -146,7 +148,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   try{
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
    ScaleMenu();UpdateGravityState();
-   StoreTick();SceneTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
+   StoreTick();SceneTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
    if(pid!=(uint)Environment.ProcessId){draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    if(Press(0x77)){if(placerArmed)PlacerExit();Toggle();inputAfter=Time.realtimeSinceStartup+.35f;L.LogInfo("MENU_TOGGLE "+open);}
    if(!placerArmed)TweakTick();

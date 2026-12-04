@@ -17,4 +17,4 @@
 <Reference Include="UnityEngine.UIModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.UIModule.dll</HintPath></Reference>
 <Reference Include="UnityEngine.TextRenderingModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.TextRenderingModule.dll</HintPath></Reference>
 </ItemGroup>
-</Project>
+<ItemGroup><EmbeddedResource Include="SkyPresets/*.jpg"><LogicalName>JibbersSky.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup></Project>
