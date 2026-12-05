@@ -36,7 +36,7 @@ public sealed partial class MenuPlugin {
     inputAfter=Time.realtimeSinceStartup+1.5f;L.LogInfo("MENU_RESUME_OK");
    }
   }
-  if(hint!=null&&hint.activeSelf!=(gameplay&&!open))hint.SetActive(gameplay&&!open);
+  if(hint!=null&&hint.activeSelf!=(gameplay&&!open&&!f3Open))hint.SetActive(gameplay&&!open&&!f3Open);
  }
  static void BuildStoreRows(){
   Add("CATEGORY  /  "+filters[filter]+"   [click to cycle]",()=>{filter=(filter+1)%filters.Length;index=scroll=0;});

@@ -143,7 +143,7 @@ public sealed partial class MenuPlugin {
  }
  static void ScaleMenu(){
   if(hybridScreenW==Screen.width&&hybridScreenH==Screen.height)return;hybridScreenW=Screen.width;hybridScreenH=Screen.height;
-  float scale=Math.Min(1.5f,Math.Min(Screen.width/1280f,Screen.height/840f));panelX=220+(Screen.width/scale-1220)/2;panelY=(Screen.height/scale-760)/2;if(hybridShell!=null)Position(hybridShell.GetComponent<RectTransform>(),panelX-220,panelY,1220,760);
+  float scale=Math.Min(1.5f,Math.Min(Screen.width/1280f,Screen.height/840f));panelX=220+(Screen.width/scale-1220)/2;panelY=(Screen.height/scale-760)/2;if(hybridShell!=null)Position(hybridShell.GetComponent<RectTransform>(),panelX-220,panelY,1220,760);F3Reposition();
   if(menuCanvas!=null&&Math.Abs(scale-uiScale)>.001f){uiScale=scale;menuCanvas.scaleFactor=uiScale;}
  }
  static void LayoutBrowser(){
