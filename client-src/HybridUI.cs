@@ -17,9 +17,9 @@ public sealed partial class MenuPlugin {
   Box(t,"Sidebar",0,0,220,760,new Color(.045f,.055f,.09f,1));
   Box(t,"Sidebar rule",219,0,1,760,new Color(.18f,.20f,.29f,1));
   Box(t,"Brand accent",0,0,220,4,accent);
-  Label(t,"Brand","JIBBERS",18,17,180,31,27,white);
-  Label(t,"Brand detail","M O D   S T U D I O",19,49,190,24,13,muted);
-  for(int i=0;i<9;i++){int k=hybridOrder[i];var b=Box(t,"Navigation "+HybridNames[k],12,94+i*53,196,45,card);hybridNav[k]=b;Label(b.transform,"Icon",hybridGlyph[k],12,0,30,45,20,white);Label(b.transform,"Name",HybridNames[k],45,0,149,45,17,white);}
+  UiIcon(t,"mountain",15,18,37,uiSoft);UiTitle(t,"Brand","JIBBERS",59,14,155,36,24);
+  Label(t,"Brand detail","MOD STUDIO",60,48,155,20,12,muted);
+  for(int i=0;i<9;i++){int k=hybridOrder[i];var b=Box(t,"Navigation "+HybridNames[k],12,94+i*53,196,45,card);hybridNav[k]=b;UiIcon(b.transform,uiIcons[k],13,11,23,white);Label(b.transform,"Name",HybridNames[k],45,0,149,45,17,white);}
   Label(t,"Runtime","●  PRIVATE RUNTIME",18,650,188,24,14,green);
   Label(t,"Build","HYBRID  /  DEVELOPMENT",18,677,190,24,12,muted);
   Label(t,"Hint","F8  •  Return to riding",18,710,190,24,13,muted);
@@ -28,15 +28,15 @@ public sealed partial class MenuPlugin {
   for(int i=0;i<9;i++){var r=rowbg[i].transform;hybridTrack[i]=Box(r,"Slider track",414,20,330,6,new Color(.22f,.25f,.34f,1));hybridFill[i]=Box(r,"Slider fill",414,20,1,6,accent);hybridKnob[i]=Box(r,"Slider handle",414,15,12,16,white);var v=Box(r,"Value background",758,7,102,32,bg);hybridValue[i]=Label(v.transform,"Value","",0,0,102,32,16,white,TextAnchor.MiddleCenter);hybridReset[i]=Box(r,"Reset",872,7,43,32,bg);Label(hybridReset[i].transform,"Reset icon","↺",0,0,43,32,20,muted,TextAnchor.MiddleCenter);}
   hybridHome=new GameObject("Dashboard");hybridHome.transform.SetParent(panel!.transform,false);var h=hybridHome.transform;
   var hero=Box(h,"Session hero",22,99,956,248,new Color(.12f,.15f,.23f,1));Box(hero.transform,"Hero accent",0,0,6,248,accent);
-  Label(hero.transform,"Eyebrow","CURRENT MOUNTAIN",24,25,880,26,15,muted);
-  hybridHero=Label(hero.transform,"Map name","",24,64,890,70,44,white);
-  hybridSession=Label(hero.transform,"Session","",26,145,890,42,19,muted);
-  Label(hero.transform,"Hint","Your mountain. Your rules.",26,200,890,32,19,white);
+  uiHeroArt=UiPicture(hero.transform,"Mountain art",0,0,956,248);Box(hero.transform,"Hero tint",0,110,956,138,new Color(.035f,.05f,.085f,.86f));Label(hero.transform,"Eyebrow","CURRENT MOUNTAIN",24,112,880,24,13,uiSoft);
+  hybridHero=UiTitle(hero.transform,"Map name","",24,136,890,56,38);
+  hybridSession=Label(hero.transform,"Session","",26,190,890,42,17,white);
+  UiIcon(hero.transform,"mountain",885,24,43,white);
   Label(h,"Actions title","Quick actions",22,365,900,36,24,white);
   string[] titles={"Join a session","Change map","Customise rider","Tune physics"};
   string[] glyphs={"◎","△","◇","≡"};
-  for(int i=0;i<4;i++){var b=Box(h,"Quick action",22+i*241,410,230,125,card);Label(b.transform,"Icon",glyphs[i],0,10,230,54,35,new Color(.70f,.60f,1,1),TextAnchor.MiddleCenter);Label(b.transform,"Action",titles[i],0,69,230,40,19,white,TextAnchor.MiddleCenter);}
-  hybridSection=Label(panel!.transform,"Section context","",22,98,956,40,17,muted);HybridCreateWorld();
+  for(int i=0;i<4;i++){var b=Box(h,"Quick action",22+i*241,410,230,125,card);UiIcon(b.transform,new[]{"users","mountain","shirt","sliders"}[i],96,17,38,uiSoft);Label(b.transform,"Action",titles[i],0,69,230,40,19,white,TextAnchor.MiddleCenter);}
+  hybridSection=Label(panel!.transform,"Section context","",22,98,956,40,17,muted);HybridCreateWorld();UiCreatePages();
   Label(h,"Other title","Explore more",22,550,900,32,22,white);
   string[] more={"World & skyboxes","Object editor","Community content"};
   for(int i=0;i<3;i++){var b=Box(h,"More action",22+i*321,594,310,51,card);Label(b.transform,"Title",more[i],0,0,310,51,17,white,TextAnchor.MiddleCenter);}
@@ -57,21 +57,21 @@ public sealed partial class MenuPlugin {
   }
  }
  static void HybridLayout(){
-  head!.text=HybridNames[tab];head.fontSize=32;
-  for(int i=0;i<9;i++)hybridNav[i].color=i==tab?accent:new Color(.07f,.085f,.13f,1);
+  head!.text=HybridNames[tab];head.fontSize=30;head.fontStyle=FontStyle.Bold;
+  for(int i=0;i<9;i++)hybridNav[i].color=i==tab?accent:uiNav;
   for(int i=0;i<5;i++){hybridGroupBg[i].gameObject.SetActive(tab==2&&i<2);hybridGroupBg[i].color=i==hybridGroup?accent:card;}
-  hybridHome!.SetActive(tab==6);hybridSection!.gameObject.SetActive(!HybridGallery&&(tab==1||tab==4||tab==7||tab==8||tab==5));hybridSection.text=tab==1?"INSTALLED MOUNTAINS  •  select a map to travel":tab==4?(mpBrowsingSessions?"AVAILABLE SESSIONS   /   MAP                                     OCCUPANCY":"CURRENT SESSION  •  join, leave or browse other mountains"):tab==7?"ENVIRONMENT  •  lighting and custom skies":tab==8?"CREATIVE TOOLS  •  solo map editing":"SYSTEM  •  maintenance and diagnostics";
+  hybridHome!.SetActive(tab==6);hybridSection!.gameObject.SetActive(!UiMpDashboard&&!HybridGallery&&(tab==1||tab==4||tab==7||tab==8||tab==5));hybridSection.text=tab==1?"INSTALLED MOUNTAINS  •  select a map to travel":tab==4?(mpBrowsingSessions?"AVAILABLE SESSIONS   /   MAP                                     OCCUPANCY":"CURRENT SESSION  •  join, leave or browse other mountains"):tab==7?"ENVIRONMENT  •  lighting and custom skies":tab==8?"CREATIVE TOOLS  •  solo map editing":"SYSTEM  •  maintenance and diagnostics";
  }
  static void HybridPaint(){
   bool home=tab==6;
-  if(home){hybridHero!.text=currentMap;lock(mpLock)hybridSession!.text=mpStatus+"  •  "+mpPeers.Length+" other riders  •  "+entries.Count+" library items";scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);}
+  if(home){hybridHero!.text=currentMap;UiSetPicture(uiHeroArt!,UiMapArt(currentMap));lock(mpLock)hybridSession!.text=mpStatus+"  •  "+mpPeers.Length+" other riders  •  "+entries.Count+" library items";scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);}
   prevButton!.gameObject.SetActive(!home);nextButton!.gameObject.SetActive(!home);pageLabel!.gameObject.SetActive(!home);
   for(int i=0;i<9;i++){int k=scroll+i;bool show=!home&&(tab==2||tab==7)&&hybridSliders.TryGetValue(k,out var sl);if(home)rowbg[i].gameObject.SetActive(false);
    hybridTrack[i].gameObject.SetActive(show);hybridFill[i].gameObject.SetActive(show);hybridKnob[i].gameObject.SetActive(show);hybridValue[i].transform.parent.gameObject.SetActive(show);hybridReset[i].gameObject.SetActive(show);
    if(!show){if(!IsBrowse)Position(rows[i].rectTransform,12,0,906,46);if((tab==1||tab==4||tab==2&&hybridGroup==1)&&k<statuses.Count&&statuses[k].Length>0){rowStatus[i].gameObject.SetActive(true);rows[i].rectTransform.sizeDelta=new Vector2(690,46);}continue;}var a=hybridSliders[k];float v;try{v=a.Read();}catch{v=float.NaN;}
    float frac=float.IsFinite(v)?Mathf.Clamp01((v-a.Min)/(a.Max-a.Min)):0;Position(hybridFill[i].rectTransform,414,20,Math.Max(1,330*frac),6);Position(hybridKnob[i].rectTransform,408+330*frac,15,12,16);hybridValue[i].text=a.Enabled&&float.IsFinite(v)?v.ToString("0.######"):"Unavailable";rows[i].text=labels[k];Position(rows[i].rectTransform,13,0,394,46);
   }
-  HybridWorldPaint();
+  HybridWorldPaint();UiPaintPages();
  }
  static bool HybridClick(float x,float y){
   if(x>=-208&&x<-12&&y>=94&&y<94+9*53){int i=(int)((y-94)/53);if((y-94)%53<45)Tab(hybridOrder[i]);return true;}

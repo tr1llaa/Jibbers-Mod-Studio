@@ -31,7 +31,7 @@ public sealed partial class MenuPlugin : BasePlugin {
  static Text[] rows=new Text[9], tabs=new Text[6];
  static Image[] rowbg=new Image[9],tabbg=new Image[6];
  static Font font=null!;
- static Color bg=new(.055f,.067f,.106f,.98f),card=new(.10f,.125f,.18f,.99f),muted=new(.62f,.67f,.77f,1),accent=new(.42f,.35f,.94f,1),white=new(.95f,.96f,1,1);
+ static Color bg=new(.065f,.082f,.13f,.99f),card=new(.12f,.15f,.21f,.99f),muted=new(.62f,.67f,.77f,1),accent=new(.48f,.32f,.85f,1),white=new(.95f,.96f,1,1);
  static bool open=false,failed=false; static bool oldCursor; static CursorLockMode oldLock; static float confirmAt;
  static int tab=6,index=0,scroll=0;
  static string message="Select an item. F8 toggles the menu.";
@@ -65,7 +65,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   DayNightInstall(h);
  }
  static Image Box(Transform parent,string name,float x,float y,float w,float h,Color col){
-  var g=new GameObject(name);g.transform.SetParent(parent,false);var im=g.AddComponent<Image>();im.color=col;im.raycastTarget=false;Position(im.rectTransform,x,y,w,h);return im;
+  var g=new GameObject(name);g.transform.SetParent(parent,false);var im=g.AddComponent<Image>();im.color=col;im.raycastTarget=false;Position(im.rectTransform,x,y,w,h);UiRound(im,w,h,name);return im;
  }
  static void Position(RectTransform r,float x,float y,float w,float h){
   r.anchorMin=new(0,1);r.anchorMax=new(0,1);r.pivot=new(0,1);r.anchoredPosition=new(x,-y);r.sizeDelta=new(w,h);
@@ -96,7 +96,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   if(tab==0){
    BuildSkinRows();
   }else if(tab==1){
-   foreach(var e in entries.Where(e=>e.kind=="map").OrderByDescending(e=>e.name==currentMap)){var x=e;AddStatus(e.name,e.name==currentMap?"ACTIVE":"TRAVEL / RESTART",()=>SwitchMap(x));}
+   if(!entries.Any(e=>e.kind=="map"&&e.name==currentMap))AddStatus(currentMap,"ACTIVE",()=>{message="Current mountain is already loaded.";});foreach(var e in entries.Where(e=>e.kind=="map").OrderByDescending(e=>e.name==currentMap)){var x=e;AddStatus(e.name,e.name==currentMap?"ACTIVE":"TRAVEL / RESTART",()=>SwitchMap(x));}
    Add("REFRESH  /  local library",()=>{LoadCatalog();Refresh();});
   }else if(tab==2){
    HybridPhysicsRows();
@@ -124,18 +124,18 @@ public sealed partial class MenuPlugin : BasePlugin {
   PaintRows();
  }
  static void PaintRows(){
-  for(int i=0;i<9;i++){int k=scroll+i;rowbg[i].gameObject.SetActive(k<labels.Count);if(k<labels.Count){rowbg[i].color=k==index?new Color(.20f,.18f,.34f,1):card;rows[i].text=(k==index?">  ":"    ")+labels[k];rowStatus[i].text=statuses[k];rowStatus[i].color=statuses[k].StartsWith("ACTIVE")?green:statuses[k]=="DOWNLOADED"?blue:muted;}}
+  for(int i=0;i<9;i++){int k=scroll+i;rowbg[i].gameObject.SetActive(k<labels.Count);if(k<labels.Count){rowbg[i].color=k==index?new Color(.20f,.18f,.34f,1):card;rows[i].text=labels[k];rowStatus[i].text=statuses[k];rowStatus[i].color=statuses[k].StartsWith("ACTIVE")?green:statuses[k]=="DOWNLOADED"?blue:muted;}}
   PaintScroll();
   HybridPaint();
   desc!.text=$"{currentMap}   /   {HybridNames[tab]}";
-  footer!.text=$"{message}\nMouse wheel / scrollbar / page buttons  |  F8 close  |  Arrow keys optional   |   {Math.Min(index+1,labels.Count)}/{labels.Count}";
+  footer!.text=$"{message}\nF8  Close   •   Mouse wheel  Scroll   •   Arrow keys  Navigate";
  }
- static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+9)%9;hybridDrag=-1;tweakCategory=-1;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key in launcher Settings, then refresh.";}Refresh();}
+ static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+9)%9;uiMpTools=false;hybridDrag=-1;tweakCategory=-1;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key in launcher Settings, then refresh.";}Refresh();}
  static void Toggle(){draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(hybridShell!=null)hybridShell.SetActive(open);hybridDrag=-1;if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
  static void InvokeRow(){if(index<0||index>=actions.Count)return;try{actions[index]();}catch(Exception e){message="Failed: "+e.Message;L.LogError(e);}Refresh();}
  static void Click(IntPtr wnd){
   if(!MenuPoint(wnd,out float x,out float y))return;
-  if(HybridClick(x,y))return;if(HybridWorldClick(x,y))return;
+  if(HybridClick(x,y))return;if(HybridWorldClick(x,y))return;if(UiPageClick(x,y))return;
   if(MouseControlClick(x,y))return;
   if(BrowseClick(x,y))return;
   float start=IsBrowse?268:156, step=IsBrowse?43:51;

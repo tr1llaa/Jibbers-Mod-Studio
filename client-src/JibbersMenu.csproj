@@ -18,4 +18,5 @@
 <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(BepInExPath)/interop/UnityEngine.TextRenderingModule.dll</HintPath></Reference>
 </ItemGroup>
 <ItemGroup><EmbeddedResource Include="SkyPresets/*.jpg"><LogicalName>JibbersSky.%(Filename)%(Extension)</LogicalName></EmbeddedResource><EmbeddedResource Include="SkyThumbs/*.jpg"><LogicalName>JibbersSkyThumb.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>
+<ItemGroup><EmbeddedResource Include="UiArt/*.png"><LogicalName>JibbersUI.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>
 </Project>
