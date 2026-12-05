@@ -53,7 +53,7 @@ public sealed partial class MenuPlugin {
  }
  static bool ValidPose(Pose? p)=>p!=null&&p.position!=null&&p.rotation!=null&&p.position.Length==3&&p.rotation.Length==4&&p.position.All(x=>float.IsFinite(x)&&Math.Abs(x)<=100000)&&p.rotation.All(x=>float.IsFinite(x)&&Math.Abs(x)<=1.01)&&Math.Abs(p.rotation.Sum(x=>x*x)-1)<.11;
  static void MpRows(){
-   if(mpBrowsingSessions){MpSessionRows();return;}
+   if(mpBrowsingSessions){MpSessionRows();return;} VoiceProbeRows();
    string state;Peer[] peers;
    lock(mpLock){state=mpStatus;peers=mpPeers;}
    Add("STATUS  /  "+state+"  |  "+peers.Length+" other riders",()=>{message="Private multiplayer room / current map.";});
@@ -73,7 +73,7 @@ public sealed partial class MenuPlugin {
    lock(mpLock){mpStatus="Connecting";mpPeers=Array.Empty<Peer>();}
    mpTask=Task.Run(()=>MpConnect(mpCancel.Token,expected));
  }
- static void MpLeave(){
+ static void MpLeave(){ VoiceProbeStop("Cancelled");
    mpCancel?.Cancel();
    lock(mpLock)mpClothSession=null;
    lock(mpLock){mpPeers=Array.Empty<Peer>();mpPosition=null;mpRotation=null;mpRigFrame=null;mpStableFrame=null;mpPartsFrame=null;mpLookFrame=null;mpEquipmentFrame=null;mpWideEquipmentFrame=null;mpGarmentFrame=null;mpRigidFrame=null;mpRigidCapable=false;mpStatus="Disconnected";mpConnectedHash=null;}
