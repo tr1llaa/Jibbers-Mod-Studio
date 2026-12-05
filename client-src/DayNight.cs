@@ -22,6 +22,7 @@ public sealed partial class MenuPlugin {
   dayEnv.timeFlowSpeed=dayBaseSpeed;dayEnv.dayNightT=dayBaseT;
  }
  static void DayNightBefore(EnvironmentManager __instance){
+  WarmBeforeNative(__instance);
   if(dayFailed)return;
   try{
    if(SceneManager.GetActiveScene().buildIndex!=3){
@@ -44,6 +45,7 @@ public sealed partial class MenuPlugin {
   }catch(Exception e){DayNightFault(e);}
  }
  static void DayNightAfter(EnvironmentManager __instance){
+  WarmAfterNative(__instance);
   if(dayFailed||dayEnv==null||dayEnv!=__instance||!dayEnabled)return;
   try{
    if(Time.realtimeSinceStartup<dayNextLog)return;
