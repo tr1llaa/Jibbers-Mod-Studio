@@ -29,7 +29,7 @@ public sealed partial class MenuPlugin {
  static void SceneTick(){
   int scene=SceneManager.GetActiveScene().buildIndex;
   bool gameplay=scene==3;
-  if(scene!=lastScene){L.LogInfo("MENU_SCENE "+scene);lastScene=scene;
+  if(scene!=lastScene){if(moveOriginal!=null)MoveSetRestore();L.LogInfo("MENU_SCENE "+scene);lastScene=scene;
    if(gameplay&&resumePending){
     resumePending=false;int resumeTab=1;try{using var resume=JsonDocument.Parse(File.ReadAllText(Path.Combine(Root,"resume-menu.json")));if(resume.RootElement.TryGetProperty("tab",out var v))resumeTab=Math.Clamp(v.GetInt32(),0,5);}catch{}File.Delete(Path.Combine(Root,"resume-menu.json"));
     if(!open)Toggle();tab=resumeTab;index=scroll=0;message="Game loaded. Mod menu restored.";Refresh();
@@ -81,10 +81,10 @@ public sealed partial class MenuPlugin {
    if(File.Exists(status)){var r=JsonSerializer.Deserialize<StoreStatus>(File.ReadAllText(status));if(r!=null)message=r.message;}
    if(storeProcess.HasExited){
     int code=storeProcess.ExitCode;storeProcess.Dispose();storeProcess=null;
-    string result=message;LoadStore();LoadCatalog();message=result;
+    string result=message;LoadStore();LoadCatalog();message=result;F3LoadMoves();if(movePending>0){int mid=movePending;movePending=0;if(code==0&&f3Open&&f3Moves)MoveApply(mid);}
     L.LogInfo("MENU_STORE_END "+code+" "+message);
    }
-   if(open)Refresh();
+   if(open)Refresh();if(f3Open&&f3Moves){f3Notice=message;F3Paint();}
   }catch(Exception ex){L.LogWarning("Store status: "+ex.Message);}
  }
 }

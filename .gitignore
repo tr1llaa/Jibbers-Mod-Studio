@@ -33,3 +33,6 @@ dependency-cache/
 /runtime-data/
 /test-app/
 /parity-input.ps1
+
+/test-app/
+/runtime-data/
