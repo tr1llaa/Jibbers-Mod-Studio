@@ -504,6 +504,50 @@ def moveset_job(action,mid=None):
     except Exception as exc:
         lp.atomic(JOB,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'MoveSet library')});return False
 
+def moveset_prepare(mid):
+    import moveset_library as ml,hashlib,tempfile,zipfile
+    try:
+        mid=map_id(mid)
+        manifest=ll._load_manifest(mid,verify_md5=True,require_archive=True)
+        if not manifest or 'moveset' not in {t.casefold() for t in manifest.get('tags',[])}:raise ValueError('Verified MoveSet archive required')
+        base=ll.cache_root()/'mods'/str(mid)
+        # Re-extract verified archive rather than trusting mutable cached source files.
+        archives=list((base/'archive').glob('*.zip'))
+        if len(archives)!=1:raise ValueError('Expected one cached archive')
+        archive=archives[0]
+        if archive.stat().st_size>ml.MAX_PACKAGE:raise ValueError('MoveSet archive too large')
+        with tempfile.TemporaryDirectory() as tmp:
+            dest=Path(tmp)/'src';ll.safe_extract(archive,dest,limits={'max_archive_bytes':ml.MAX_PACKAGE,'max_entries':512,'max_file_uncompressed':ml.MAX_FILE,'max_total_uncompressed':8*1024*1024})
+            data=ml.inspect(dest,activation=True)
+        # Resolve external IDs only from verified, locally downloaded MoveSet archives.
+        # The selected package wins; ambiguous external data remains unresolved.
+        wanted={v['reference']['pose-id'].lower() for x in data['sets'] for g in ml.GROUPS for v in x[g].values()}-set(data['poses'])-{'none'}
+        candidates={};conflicts=set()
+        for row in ll.library():
+            other=row['id']
+            if other==mid or 'moveset' not in {t.casefold() for t in row['tags']}:continue
+            if not ll._load_manifest(other,verify_md5=True,require_archive=True):continue
+            files=list((ll.cache_root()/'mods'/str(other)/'archive').glob('*.zip'))
+            if len(files)!=1 or files[0].stat().st_size>ml.MAX_PACKAGE:continue
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    dst=Path(tmp)/'src';ll.safe_extract(files[0],dst,limits={'max_archive_bytes':ml.MAX_PACKAGE,'max_entries':512,'max_file_uncompressed':ml.MAX_FILE,'max_total_uncompressed':8*1024*1024})
+                    for p in dst.rglob('*.jbrpose'):
+                        x=ml.load(p);pid=ml.ident(x['id'])
+                        if pid not in wanted:continue
+                        x=ml.normalize_pose(x)
+                        payload={k:v for k,v in x.items() if k not in ('name','version','mod-version')}
+                        if pid in candidates and candidates[pid][0]!=payload:conflicts.add(pid)
+                        else:candidates[pid]=(payload,x)
+            except (ValueError,RuntimeError,KeyError,OSError):continue
+        data['external_poses']={k:v[1] for k,v in candidates.items() if k not in conflicts}
+        data['external_conflicts']=sorted(conflicts)
+        ROOT.mkdir(parents=True,exist_ok=True);lp.atomic(ROOT/f'moveset-ready-{mid}.json',data)
+        lp.atomic(JOB,{'status':'complete','message':'MoveSet verified; checking live rider...'})
+        return True
+    except Exception as exc:
+        lp.atomic(JOB,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'MoveSet preparation')});return False
+
 if __name__=='__main__':
     if len(sys.argv)==8 and sys.argv[1]=='resolve-peer-rigid':
         try:resolve_peer_rigid(*sys.argv[2:])
@@ -535,6 +579,8 @@ if __name__=='__main__':
         sys.exit(0 if store_job('configure-key') else 1)
     elif len(sys.argv)==2 and sys.argv[1]=='moveset-browse':
         sys.exit(0 if moveset_job('moveset-browse') else 1)
+    elif len(sys.argv)==3 and sys.argv[1]=='moveset-prepare':
+        sys.exit(0 if moveset_prepare(sys.argv[2]) else 1)
     elif len(sys.argv)==3 and sys.argv[1]=='moveset-download':
         sys.exit(0 if moveset_job('moveset-download',sys.argv[2]) else 1)
     elif len(sys.argv)==2 and sys.argv[1]=='browse':

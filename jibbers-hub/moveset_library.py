@@ -30,7 +30,26 @@ def values(x,key,limit=256):
     if type(n)!=int or not 0<=n<=limit or not isinstance(v,dict) or set(v)!={f'value-{i}' for i in range(n)}:raise ValueError('Invalid '+key+' array')
     return [v[f'value-{i}'] for i in range(n)]
 
-def inspect(root):
+POSE_VERSIONS={'0.1','0.1.2','0.2','0.2.0.1','0.2.1','0.2.1.100','0.2.1.200','0.3.0.1','0.3.0.2','0.3.2','0.3.4','0.4','0.4.0.1','0.4.1','0.5','0.5.1'}
+SET_VERSIONS={'0.3.6','0.4.1','0.5','0.5.1','0.5.2'}
+
+def normalize_pose(x):
+    x=dict(x)
+    if x['version'] not in POSE_VERSIONS:raise ValueError('Unknown pose version '+str(x['version']))
+    ident(x['id'])
+    if not isinstance(x['name'],str) or not 0<len(x['name'])<=160:raise ValueError('Invalid pose name')
+    for g in ('data','left-tweak-data','right-tweak-data','enter-pose-data','exit-pose-data'):
+        if g!='data' and g not in x and g+'-count' not in x and x['version'] in {'0.1','0.1.2','0.2','0.2.1'}:
+            x[g]={};x[g+'-count']=0
+        seq=values(x,g)
+        if len(seq)!=57 and not (g!='data' and not seq):raise ValueError('Incompatible pose array length')
+        for v in seq:number(v,-10,10)
+    for g in ('enter-duration','exit-duration'):
+        if g not in x and x['version'] in {'0.1','0.1.2','0.2','0.2.1'}:x[g]=0
+        number(x[g],0,60)
+    return x
+
+def inspect(root, activation=False):
     root=Path(root).resolve();poses={};sets=[];files=list(root.rglob('*'))
     if len(files)>512:raise ValueError('Too many files')
     for p in files:
@@ -41,11 +60,7 @@ def inspect(root):
         if not isinstance(name,str) or not 0<len(name)<=160:raise ValueError('Invalid name')
         if p.suffix.lower()=='.jbrpose':
             if key in poses:raise ValueError('Duplicate pose ID')
-            if not re.fullmatch(r'0\.[1-5](?:\.\d+){0,2}',x['version']):raise ValueError('Unknown pose version')
-            for g in ('data','left-tweak-data','right-tweak-data','enter-pose-data','exit-pose-data'):
-                if g in ('enter-pose-data','exit-pose-data') and x['version']=='0.2' and g not in x and g+'-count' not in x:continue
-                for v in values(x,g):number(v,-10,10)
-            for g in ('enter-duration','exit-duration'):number(x.get(g,0) if x['version']=='0.2' else x[g],0,60)
+            x=normalize_pose(x)
             poses[key]=x
         else:sets.append((key,name,x))
     if not sets or len(sets)>32:raise ValueError('No supported moveset or too many sets')
@@ -53,7 +68,7 @@ def inspect(root):
     for key,name,x in sets:
         if key in seen:raise ValueError('Duplicate moveset ID')
         seen.add(key)
-        if x['version'] not in ('0.4.1','0.5.1'):raise ValueError('Unsupported moveset version '+str(x['version']))
+        if x['version'] not in SET_VERSIONS:raise ValueError('Unsupported moveset version '+str(x['version']))
         if type(x['type'])!=int or x['type'] not in (0,1):raise ValueError('Unsupported rider type')
         refs=set();counts={}
         for g in GROUPS:
@@ -61,13 +76,15 @@ def inspect(root):
             for item in seq:
                 ref=item['reference'];pid=ref['pose-id']
                 if pid!='none':refs.add(ident(pid))
-                elif g!='special-actions':raise ValueError('Empty reference outside special actions')
-                if type(ref['mirrored'])!=bool or type(ref['mask'])!=int or not 0<=ref['mask']<=32:raise ValueError('Invalid pose flags')
+                elif g not in ('special-actions','double-grabs'):raise ValueError('Empty reference outside optional actions')
+                if type(ref['mirrored'])!=bool or type(ref['mask'])!=int or not 0<=ref['mask']<=8:raise ValueError('Invalid pose flags')
                 number(ref['weight'],0,4)
                 if g.endswith('grabs'):
                     number(item['direction-angle'],-720,720);number(item['max-angle'],0,360);lo=number(item['magnitude-min'],0,1);hi=number(item['magnitude-max'],0,1)
                     if lo>hi:raise ValueError('Invalid grab magnitude')
-        out.append(dict(name=name,version=x['version'],pose_count=counts['poses'],grab_count=sum(counts[g] for g in GROUPS[1:4]),custom_count=len(refs&poses.keys()),external_count=len(refs-poses.keys()),set_id=key))
+        out.append(dict(name=name,version=x['version'],sport=x['type'],pose_count=counts['poses'],grab_count=sum(counts[g] for g in GROUPS[1:4]),custom_count=len(refs&poses.keys()),external_count=len(refs-poses.keys()),set_id=key))
+    if activation:
+        return {"sets":[x for _,_,x in sets],"poses":poses}
     return out
 
 def browse(refresh=True):

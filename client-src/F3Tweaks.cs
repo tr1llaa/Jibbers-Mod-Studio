@@ -43,7 +43,7 @@ public sealed partial class MenuPlugin {
   }
   f3Footer!.text=(TweakEditable?f3Notice:"Physics locked during multiplayer. Leave your session to edit.")+"\nF3 close  |  F8 Mod Studio  |  Session presets  |  Experimental slider ranges";
  }
- static void F3Close(){if(!f3Open)return;f3Open=false;f3Drag=null;f3Panel?.SetActive(false);Cursor.lockState=f3OldLock;Cursor.visible=f3OldCursor;L.LogInfo("F3_TWEAKS_CLOSE");}
+ static void F3Close(){if(!f3Open)return;MoveCancelConfirm();f3Open=false;f3Drag=null;f3Panel?.SetActive(false);Cursor.lockState=f3OldLock;Cursor.visible=f3OldCursor;L.LogInfo("F3_TWEAKS_CLOSE");}
  static void F3Toggle(){if(f3Open){F3Close();return;}if(lastScene!=3)return;if(placerArmed)PlacerExit();if(open)Toggle();if(f3Panel==null)CreateF3();f3OldCursor=Cursor.visible;f3OldLock=Cursor.lockState;f3Open=true;f3InputAfter=Time.realtimeSinceStartup+.2f;f3Panel!.SetActive(true);if(f3Moves)F3LoadMoves();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;F3Paint();L.LogInfo("F3_TWEAKS_OPEN");}
  static void F3Action(Action a){string old=message;try{a();f3Notice=message;}catch(Exception e){f3Notice="Tweak action failed.";L.LogWarning("F3_ACTION_FAIL "+e.GetType().Name);}finally{message=old;}F3Paint();}
  static void F3DragAt(float x){if(f3Drag==null||!TweakRead(f3Drag,out var b,out var v)||b==null||v is not float current)return;var r=TweakRange(f3Drag,(float)b.Baseline);float next=Math.Clamp(Mathf.Lerp(r.lo,r.hi,Mathf.Clamp01((x-F3ListX-F3SliderX)/F3SliderWidth)),r.lo,r.hi);if(Time.realtimeSinceStartup<f3WriteAfter)return;f3WriteAfter=Time.realtimeSinceStartup+.05f;if(Math.Abs(next-current)<(r.hi-r.lo)/500)return;if(TweakWrite(f3Drag,next)){tweakPreset=-1;f3Notice=TweakTitle(f3Drag.Name)+": "+next.ToString("0.######",CultureInfo.InvariantCulture);F3Paint();}}
@@ -51,7 +51,7 @@ public sealed partial class MenuPlugin {
   if(x>=944&&x<978&&y>=13&&y<47){F3Close();return;}
   if(!f3Moves&&y>=85&&y<119){if(!TweakEditable)return;if(x>=260&&x<300)F3Action(()=>TweakSelectPreset(-1));else if(x>=510&&x<550)F3Action(()=>TweakSelectPreset(1));else if(x>=560&&x<680)F3Action(TweakNewPreset);else if(x>=690&&x<810)F3Action(TweakRestore);return;}
   if(x>=22&&x<242&&y>=646&&y<684){f3Moves=true;f3Offset=0;F3LoadMoves();F3Paint();return;}
-  if(x>=22&&x<242&&y>=132&&y<132+ParityGroups.Length*34){f3Moves=false;f3Group=(int)((y-132)/34);f3Offset=0;f3Notice="Select a parameter.";F3Paint();return;}
+  if(x>=22&&x<242&&y>=132&&y<132+ParityGroups.Length*34){MoveCancelConfirm();f3Moves=false;f3Group=(int)((y-132)/34);f3Offset=0;f3Notice="Select a parameter.";F3Paint();return;}
   if(f3Moves){F3MoveClick(x,y);return;}
   if(y>=656&&y<684){if(x>=260&&x<380)f3Offset-=12;else if(x>=858&&x<978)f3Offset+=12;F3Paint();return;}
   if(!TweakEditable){F3Paint();return;}if(x<F3ListX||x>=978||y<F3ListY||y>=F3ListY+12*F3RowStep)return;
