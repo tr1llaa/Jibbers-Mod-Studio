@@ -3,7 +3,7 @@
 Public contract
 ---------------
     activate(mid, src, game_data, work, log=print) -> dict
-        - ``src`` is a ``pathlib.Path`` to a ``.jbrmap`` (v0.5 only), or ``None``
+        - ``src`` is a ``pathlib.Path`` to a ``.jbrmap`` (v0.5 or validated v0.2), or ``None``
           to restore the baseline captured before the first activation.
         - ``game_data`` is the private copy of ``Jibbers_Data`` to write.
         - ``work`` is a private scratch/state directory (never inside game_data).
@@ -16,7 +16,7 @@ Usage
                                Path('E:/private/Jibbers_Data'),
                                Path('E:/private/map-work'))
     if not r['ok']:
-        print(r['error'], r['message'])       # v0.2/3-chunk/etc. are refusals
+        print(r['error'], r['message'])       # unsupported or malformed maps are refused
     launcher_maps.activate(None, None, game_data, work)   # restore baseline
 
     py -3.14 launcher_maps.py inspect MAP.jbrmap
@@ -29,8 +29,7 @@ Usage
 Supported schema: v0.5, variable terrain chunk count, gzip +
 base64 uint16 heightmaps, primary and optional secondary snow masks, custom-objects +
 mesh-library + texture-library, and a demo-stock level3/sharedassets3 to build
-against. Refused: v0.2 (and any other version), inconsistent chunk counts,
-missing schema keys, raw/uncompressed terrain. LOD levels are computed per chunk.
+against. A validated v0.2 adapter supports single-chunk raw uint16 terrain, raw RGBA32 snow masks and native objects. Other versions and malformed schemas are refused. LOD levels are computed per chunk.
 
 Baseline vs. stock: there is no stock-map download or hidden stock switch.
 The first activation copies the target's three map files to
@@ -62,7 +61,7 @@ Evidence for the pipeline constants
 * format 0.5: indexed terrain chunks, ``custom-objects``, ``mesh-library`` and
   ``texture-library``, gzip+base64 uint16 heightmaps.  v0.2 maps (single chunk,
   raw base64 terrain, ``objects`` instead of ``custom-objects``, no libraries)
-  are refused; they need a geometry adapter that does not exist yet.
+  are normalized by the legacy adapter; no custom geometry is fabricated.
 * ``fractal-snow.py`` must use ``SNOW_MAT=2`` (Material_Terrain_0).  The built
   material 5000 in the verified vflip artifact has ``_SnowMask2=(0,7)`` and
   ``_FlowFromMask2=1.0``, which matches stock material 2, not material 6.
@@ -76,6 +75,10 @@ Evidence for the pipeline constants
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
+import io
+import math
 import datetime
 import hashlib
 import json
@@ -314,6 +317,88 @@ def _count(data, needle, cap):
     return n
 
 
+def _indexed(value, count, label):
+    if type(count) is not int or count < 0 or not isinstance(value, dict) or len(value) != count or any(f'value-{i}' not in value for i in range(count)):
+        raise ValueError(f'{label}: invalid indexed records')
+    return value
+
+
+def _legacy_document(doc, convert=False):
+    """Translate the verified v0.2 raw little-endian heightmap/RGBA32 schema.
+    No custom geometry is invented; native objects retain their source IDs.
+    """
+    if doc.get('version') != '0.2':
+        raise ValueError('not a v0.2 document')
+    if doc.get('chunks-count') != 1:
+        raise ValueError('legacy adapter supports exactly one terrain chunk')
+    chunks = _indexed(doc.get('chunks'), 1, 'chunks')
+    _indexed(doc.get('spawnpoints'), doc.get('spawnpoints-count'), 'spawnpoints')
+    c = chunks['value-0']
+    if any(c.get(k) for k in ('custom-objects', 'tree-prototypes', 'snow-mask-2')) or any(doc.get(k) for k in ('mesh-library', 'texture-library')):
+        raise ValueError('legacy map contains unverified geometry or mask fields')
+    if c.get('repeats', 1) != 1:
+        raise ValueError('legacy repeated terrain not verified')
+    n = c['heightmap-resolution']
+    if type(n) is not int or n < 17 or n > 4097 or (n-1)%16 or ((n-1)//16)&(((n-1)//16)-1):
+        raise ValueError('unsupported legacy terrain resolution')
+    for axis in 'xyz':
+        for field in ('position-', 'size-'):
+            v = c[field+axis]
+            if type(v) not in (float,int) or not math.isfinite(v) or (field == 'size-' and v <= 0):
+                raise ValueError('invalid legacy terrain transform')
+    heights = base64.b64decode(c['terrain-data'], validate=True)
+    if len(heights) != n*n*2:
+        raise ValueError('legacy raw heightmap byte count mismatch')
+    mask = c['snow-mask']
+    w,h = mask['width'],mask['height']
+    if mask['format'] != 4 or type(w) is not int or type(h) is not int or not (0 < w <= 4096 and 0 < h <= 4096) or mask.get('mipmaps'):
+        raise ValueError('unsupported legacy snow mask format/dimensions')
+    rgba = base64.b64decode(mask['data'], validate=True)
+    if len(rgba) != w*h*4:
+        raise ValueError('legacy raw RGBA32 snow mask byte count mismatch')
+    objects = _indexed(c.get('objects'), c.get('objects-count'), 'objects')
+    for obj in objects.values():
+        if not isinstance(obj.get('id'), str) or not obj['id']:
+            raise ValueError('legacy native object ID missing')
+        for field in ('position-', 'rotation-', 'scale-'):
+            for axis in 'xyz':
+                v=obj[field+axis]
+                if type(v) not in (float,int) or not math.isfinite(v):
+                    raise ValueError('invalid legacy native object transform')
+    if not convert:
+        return doc
+    from PIL import Image
+    # Unity raw RGBA32 is bottom-up; the existing PNG importer flips it back.
+    image = Image.frombytes('RGBA',(w,h),rgba).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    png = io.BytesIO()
+    image.save(png,format='PNG')
+    c['terrain-data'] = base64.b64encode(gzip.compress(heights,mtime=0)).decode('ascii')
+    c['snow-mask'] = dict(format=4,width=w,height=h,encoding='png',linear=True,mipmaps=False,compression=0,data=base64.b64encode(gzip.compress(png.getvalue(),mtime=0)).decode('ascii'))
+    c.update({'snow-mask-4channel':False,'snow-mask-2':{},'custom-objects-count':0,'custom-objects':{},'tree-prototypes-count':0,'tree-prototypes':{}})
+    doc.update({'version':MAP_VERSION,'mesh-library':{},'texture-library':{}})
+    return doc
+
+
+def _missing_meshes(doc):
+    """Report exact references and indexed locations before any Unity build."""
+    library = doc['mesh-library']
+    if not isinstance(library, dict):
+        raise ValueError('mesh-library must be an object')
+    missing=[]
+    for ck,c in doc['chunks'].items():
+        for collection in ('custom-objects','tree-prototypes'):
+            for ok,obj in c.get(collection,{}).items():
+                for pk,part in obj.get('parts',{}).items():
+                    ref=part['mesh']
+                    if ref not in library:
+                        missing.append(dict(reference=ref,location=f'{ck}/{collection}/{ok}/parts/{pk}',kind='render'))
+                if collection == 'custom-objects':
+                    for pk,col in obj.get('colliders',{}).items():
+                        if col['shape'] not in (0,2) and col.get('mesh-ref') not in library:
+                            missing.append(dict(reference=col.get('mesh-ref'),location=f'{ck}/{collection}/{ok}/colliders/{pk}',kind='collision'))
+    return missing
+
+
 def inspect_map(path, hash_file=True):
     """Structural preflight.  Reads with mmap; never mutates the file."""
     p = pathlib.Path(path)
@@ -337,16 +422,16 @@ def inspect_map(path, hash_file=True):
             return _refuse('no-version', 'no top-level "version" string in the first 64 KiB')
         map_id = _re_first(rb'"id"\s*:\s*"([^"]+)"', head) or p.stem
         map_name = _re_first(rb'"name"\s*:\s*"([^"]+)"', head) or p.stem
+        if ver == '0.2':
+            try:
+                doc = _legacy_document(json.loads(p.read_bytes()))
+                resolution=doc['chunks']['value-0']['heightmap-resolution']
+            except (ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
+                return _refuse('legacy-schema',f'Unsupported legacy .jbrmap schema: {exc}',version=ver,source=str(p),map_id=map_id,name=map_name)
+            return _result(ok=True,supported=True,source=str(p),name=map_name,map_id=map_id,version=ver,chunks=1,size=size,terrain_resolution=resolution,md5=_md5(p) if hash_file else None,adapter='legacy-v02')
         if ver != MAP_VERSION:
-            extra = ''
-            if ver.startswith('0.2'):
-                extra = (' The v0.2 schema has one chunk, raw base64 heightmaps, '
-                         '"objects" instead of "custom-objects" and no mesh/texture '
-                         'libraries; a geometry adapter must validate and translate '
-                         'it before this pipeline can build it.')
             return _refuse('unsupported-version',
-                           'unsupported .jbrmap version %r (this launcher supports '
-                           'only %s).%s' % (ver, MAP_VERSION, extra),
+                           'unsupported .jbrmap version %r (this launcher supports v0.5 and validated v0.2 maps)' % ver,
                            version=ver, source=str(p), map_id=map_id, name=map_name)
         required = [b'"chunks"', b'"custom-objects"', b'"mesh-library"',
                     b'"texture-library"', b'"spawnpoints"',
@@ -377,6 +462,13 @@ def inspect_map(path, hash_file=True):
                 return _refuse('missing-schema-keys', f'chunk {i} missing snow-mask')
             if not isinstance(c.get('terrain-data'), str) or not c['terrain-data'].startswith('H4sI'):
                 return _refuse('terrain-encoding', f'chunk {i} terrain-data is not base64-gzip')
+        try:
+            missing_refs = _missing_meshes(doc)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            return _refuse('missing-schema-keys',f'Invalid map mesh schema: {exc}',version=ver,source=str(p),map_id=map_id,name=map_name)
+        if missing_refs:
+            details = '; '.join(f"{r['kind']} {r['reference']!r} at {r['location']}" for r in missing_refs[:12])
+            return _refuse('missing-mesh',f'Map references {len(missing_refs)} missing mesh reference(s) absent from mesh-library: {details}. No bundle was created.',missing_meshes=missing_refs,version=ver,source=str(p),map_id=map_id,name=map_name)
         del doc, chunk_data
         ti = m.find(b'"terrain-data"')
         if ti < 0 or not m[ti:ti + 40].lstrip().startswith(b'"terrain-data"'):
@@ -611,7 +703,13 @@ def build_bundle(mid, src, game_data, work, log=print, name=None, timeout=3600,
     _link_or_copy(base_assets / 'sharedassets3.original.assets',
                   tdir / 'sharedassets3.original.assets')
     mapcopy = root / 'map.jbrmap'
-    _link_or_copy(pathlib.Path(src), mapcopy)
+    if insp.get('adapter') == 'legacy-v02':
+        normalized = _legacy_document(json.loads(pathlib.Path(src).read_bytes()),convert=True)
+        _write_json(mapcopy,normalized)
+        del normalized
+        log('LEGACY v0.2 -> v0.5: raw heightmap and snow mask converted; stock object IDs retained')
+    else:
+        _link_or_copy(pathlib.Path(src), mapcopy)
 
     env_common = {'KW_BUILD': str(root), 'KW_GAME': str(stub), 'KW_MAP': str(mapcopy)}
     for script_name, extra in PIPELINE:
@@ -628,8 +726,7 @@ def build_bundle(mid, src, game_data, work, log=print, name=None, timeout=3600,
                              % m.group(1))
         m = re.search(r"'skipped-mesh': (\d+)", txt)
         if m and int(m.group(1)):
-            warnings.append('%s collider(s) reference meshes missing from the mesh '
-                            'library and were skipped' % m.group(1))
+            raise BuildError('map references %s missing mesh collider(s) absent from mesh-library; no bundle was created' % m.group(1))
     terr_log = root / 'logs' / 'fractal-terrain.log'
     if terr_log.is_file():
         resolutions = sorted(set(map(int, re.findall(r'resolution (\d+)', terr_log.read_text(encoding='utf-8', errors='replace')))))
@@ -666,7 +763,8 @@ def build_bundle(mid, src, game_data, work, log=print, name=None, timeout=3600,
             raise BuildError('pipeline output %s is implausibly small (%d bytes)'
                              % (fname, p.stat().st_size))
 
-    compatibility['terrain_verified']=verify_terrain(src,produced,log)
+    compatibility['terrain_verified']=verify_terrain(mapcopy,produced,log)
+    if insp.get('adapter'): compatibility['adapter']=insp['adapter']
     # Stage under a temporary directory, then commit by writing the manifest last.
     tmp = bdir.with_name(bdir.name + '.tmp-' + uuid.uuid4().hex[:6])
     (tmp / 'files').mkdir(parents=True)
@@ -970,7 +1068,7 @@ def restore_baseline(game_data, work, log=print, check_running=True):
 # ------------------------------------------------------------------ activation
 def activate(mid, src, game_data, work=None, log=print, name=None,
              build_timeout=3600, check_running=True, force_build=False):
-    """Activate a v0.5 .jbrmap (or restore the baseline when ``src is None``)."""
+    """Activate a supported .jbrmap (or restore the baseline when ``src is None``)."""
     work = pathlib.Path(work or DEFAULT_WORK)
     game_data = pathlib.Path(game_data)
     work.mkdir(parents=True, exist_ok=True)

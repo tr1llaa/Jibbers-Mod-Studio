@@ -24,6 +24,10 @@ def classify(exc,stage='Launcher'):
         return 'JMS-NET-02','Secure connection failed','Check the Windows date and time and restart the launcher for updates. If it persists, share diagnostics. Do not bypass certificate checks.'
     if 'session disappeared' in low or 'session is full' in low or 'room full' in low:
         return 'JMS-MP-06','Session is full or no longer available','Refresh multiplayer sessions and choose an available room.'
+    if 'absent from mesh-library' in low or 'missing mesh reference' in low or 'missing-mesh' in low:
+        return 'JMS-MAP-04','Map is missing required geometry','Try another map. This map package references missing render or collision geometry. Send the mod ID and technical details to support; repeated retries cannot restore absent assets.'
+    if 'unsupported .jbrmap version' in low or 'unsupported legacy .jbrmap' in low or 'unsupported-version' in low:
+        return 'JMS-MAP-03','Map format is not supported','Update Mod Studio, then try another map or a newer version of this map. Include the mod ID and format when reporting this error.'
     if 'map version' in low or 'map mismatch' in low:
         return 'JMS-MAP-02','Map version does not match','Refresh sessions and select the session again. Both riders must use the same map version.'
     if 'profile recovery' in low or 'earlier change was interrupted' in low:

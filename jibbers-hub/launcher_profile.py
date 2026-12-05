@@ -151,7 +151,10 @@ def activate(item,src,log=print):
             require_closed();atomic(PENDING,{'operation':'activate','id':mid});marked=True
             mod=launcher_maps if ismap else launcher_gear; result=mod.activate(mid,src,DATA,work/('maps' if ismap else 'gear'),log=log);slots=result.get('slots')
             notes=[str(e.get('reason') or e.get('limitation')) for e in result.get('entries',[]) if e.get('reason') or e.get('limitation')]
-            if not slots or result.get('ok') is False:raise ValueError(result.get('message') or '; '.join(notes) or 'No supported content in this package.')
+            if not slots or result.get('ok') is False:
+                message=result.get('message') or '; '.join(notes) or 'No supported content in this package.'
+                if ismap: message=f"Map {mid} ({item['name']}): {message}"
+                raise ValueError(message)
             new=with_slots(before,slots,mid,item['name']);atomic(STATE,new);PENDING.unlink();marked=False
             for s in slots:shutil.rmtree(_toggles()/str(s),ignore_errors=True)
             return 'Active: '+item['name']+' ('+', '.join(slots)+')'+(' — '+'; '.join(notes) if notes else '')

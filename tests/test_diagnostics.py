@@ -22,6 +22,8 @@ for exc,expected in [
  (RuntimeError('Assembly-CSharp interop dependency failed'),'JMS-MENU-01'),
  (RuntimeError('Game menu failed to load: see log'),'JMS-MENU-04'),
  (RuntimeError('Map version differs'),'JMS-MAP-02'),
+ (RuntimeError('unsupported .jbrmap version 0.9'),'JMS-MAP-03'),
+ (RuntimeError('Map references 2 missing mesh reference(s) absent from mesh-library'),'JMS-MAP-04'),
  (RuntimeError('Private game exited at startup'),'JMS-GAME-01'),
  (RuntimeError('Profile recovery required'),'JMS-PROFILE-01'),
  (RuntimeError('Certificate changed'),'JMS-NET-02'),
