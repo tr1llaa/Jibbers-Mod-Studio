@@ -142,7 +142,11 @@ class HybridLayout:
         self.btn(c,'Join selected session',o.join,True,side='right',padx=15,pady=14)
     def settings_page(self):
         o=self.o;p=self.pages['Settings'];title(p,'Settings','Manage your profile, content access and support.')
-        for heading,desc,items in [('Content access','Your API key is stored using the existing protected local credential system.',[('Set mod.io API key',o.key)]),('Diagnostics','Reports stay local unless you choose to share them.',[('Export diagnostics',o.export),('View last error',o.view_last_error),('Open logs folder',o.open_logs)]),('Game profile','The launcher uses your existing private game profile. Cosmetics and physics are managed in-game with F8.',[('Open profile folder',lambda:os.startfile(os.environ['JIBBERS_STUDIO_HOME']))])]:
+        import shutil
+        home=Path(os.environ['JIBBERS_STUDIO_HOME']).resolve()
+        try:space=f'{shutil.disk_usage(home).free/2**30:.1f} GiB free on {home.anchor}'
+        except OSError:space='Free space unavailable'
+        for heading,desc,items in [('Storage location',str(home)+'\n'+space+'  •  Maps, mods, private runtime and backups.',[('Change storage location',o.change_storage),('Open data folder',lambda:os.startfile(home))]),('Content access','Your API key is stored using the existing protected local credential system.',[('Set mod.io API key',o.key)]),('Diagnostics','Reports stay local unless you choose to share them.',[('Export diagnostics',o.export),('View last error',o.view_last_error),('Open logs folder',o.open_logs)])]:
             c=card(p);c.pack(fill='x',pady=(0,12));label(c,heading,15,True,bg=SURFACE).pack(anchor='w',padx=14,pady=(12,3));label(c,desc,10,color=MUTED,bg=SURFACE,wraplength=620,justify='left').pack(anchor='w',padx=14)
             row=frame(c,SURFACE);row.pack(fill='x',padx=14,pady=12)
             for n,fn in items:self.btn(row,n,fn,side='left',padx=(0,7))

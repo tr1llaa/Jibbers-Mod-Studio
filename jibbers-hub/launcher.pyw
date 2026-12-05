@@ -139,6 +139,27 @@ class Launcher:
         if not item:return self.status.set('Choose a mountain on the Mountains page first.')
         self.job(lambda:browser.start_map(str(item['id']),self.log),done=lambda _:self.begin_menu_watch(),stage='Start multiplayer map '+str(item['id']))
     def settings(self):self.layout.show('Settings')
+    def change_storage(self):
+        if self.busy:return
+        import storage_location as storage
+        import subprocess
+        try:
+            profile.require_closed()
+            canonical=Path(os.environ['LOCALAPPDATA'])/'JibbersModStudioCombinedBeta049Data'
+            if Path(os.path.abspath(profile.HOME))!=canonical:
+                raise RuntimeError('Storage migration is available for the standard launcher data folder, not a development override.')
+            parent=filedialog.askdirectory(parent=self.r,title='Choose a drive or folder for Jibbers data',mustexist=True)
+            if not parent:return
+            dest=storage.destination(profile.HOME,parent)
+            app=Path(os.environ['JIBBERS_STUDIO_APP']).resolve()
+            if dest.is_relative_to(app) or (app.parent.name=='versions' and dest.is_relative_to(app.parent.parent)):
+                raise ValueError('Choose a data location outside the launcher installation.')
+            if not messagebox.askyesno('Move Jibbers data','Move all existing maps, mods, private game files and settings to:\n\n'+str(dest)+'\n\nClose any other Mod Studio launchers first. This launcher will close while files are copied and verified. Keep this drive connected and restart the launcher when the move completes.',parent=self.r):return
+            profile.require_closed()
+            env={k:v for k,v in os.environ.items() if k.upper() not in ('MODIO_API_KEY','MODIO_KEY','JIBBERS_MODIO_KEY')}
+            subprocess.Popen([sys.executable,str(Path(storage.__file__).resolve()),str(profile.HOME),parent],env=env,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+            self.menu_watch=None;self.r.destroy()
+        except Exception as ex:messagebox.showerror('Storage location',str(ex),parent=self.r)
     def key(self):
         if self.busy:return
         import key_setup
