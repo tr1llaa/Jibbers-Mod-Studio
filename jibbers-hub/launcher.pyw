@@ -19,9 +19,13 @@ class Launcher:
     def tree(self,parent,columns):
         frame=ttk.Frame(parent);frame.pack(fill='both',expand=True)
         tree=ttk.Treeview(frame,columns=[c[0] for c in columns],show='headings',selectmode='browse',height=7)
-        bar=ttk.Scrollbar(frame,command=tree.yview);tree.configure(yscrollcommand=bar.set)
-        bar.pack(side='right',fill='y');tree.pack(fill='both',expand=True)
-        for key,title,width in columns:tree.heading(key,text=title);tree.column(key,width=width)
+        bar=ttk.Scrollbar(frame,orient='vertical',style='Studio.Vertical.TScrollbar',command=tree.yview)
+        def scroll(first,last):
+            bar.set(first,last)
+            if float(first)<=0 and float(last)>=1:bar.pack_forget()
+            elif not bar.winfo_manager():bar.pack(side='right',fill='y',before=tree)
+        tree.configure(yscrollcommand=scroll);tree.pack(fill='both',expand=True)
+        for key,title,width in columns:tree.heading(key,text=title,anchor='w');tree.column(key,width=width,minwidth=65)
         return tree
     def button(self,parent,label,fn,primary=False):
         b=ttk.Button(parent,text=label,command=fn,style='Accent.TButton' if primary else 'TButton');self.buttons.append(b);return b
@@ -50,6 +54,7 @@ class Launcher:
                 if isinstance(e[1],str):self.status.set(e[1])
                 if e[2]:e[2](e[1])
             if profile.STATE.is_file():self.active.set('Installed mountain: '+profile.read(profile.STATE)['map']['name'])
+            self.layout.sync_actions()
         self.r.after(100,self.drain)
     def menu_log_stamp(self):
         p=profile.RUNTIME/'BepInEx/LogOutput.log'
@@ -82,21 +87,39 @@ class Launcher:
         self.show_error(diagnostics.error_report(exc,'Launcher interface',''.join(traceback.format_exception(typ,exc,tb))))
     def show_error(self,report):
         self.last_error=report;self.status.set(report['code']+': '+report['title'])
-        w=tk.Toplevel(self.r);w.title('Mod Studio - '+report['code']);w.transient(self.r);w.geometry('760x510');w.minsize(540,420)
-        ttk.Label(w,text=report['title'],font=('Segoe UI',16,'bold'),wraplength=690).pack(anchor='w',padx=16,pady=(14,4))
-        ttk.Label(w,text=report['code']+'  |  Incident '+report['incident']+'  |  '+report['stage']).pack(anchor='w',padx=16)
-        ttk.Label(w,text=report['fix'],wraplength=680).pack(anchor='w',padx=16,pady=10)
-        frame=ttk.Frame(w);frame.pack(fill='both',expand=True,padx=16)
-        detail=tk.Text(frame,wrap='word',height=12,bg='#171c29',fg='#eef0fa',font=('Consolas',10))
-        bar=ttk.Scrollbar(frame,command=detail.yview);detail.configure(yscrollcommand=bar.set)
-        bar.pack(side='right',fill='y');detail.pack(fill='both',expand=True)
-        text=diagnostics.format_report(report);detail.insert('1.0',text);detail.configure(state='disabled')
-        buttons=ttk.Frame(w);buttons.pack(fill='x',padx=16,pady=12)
+        if report['stage']=='Refresh multiplayer sessions':self.layout.room_state.configure(text='Could not refresh sessions. Retry when connected.')
+        from launcher_layout import frame,label,card,BG,SURFACE,MUTED,LAVENDER,TEXT
+        w=tk.Toplevel(self.r);w.title('Mod Studio · Support');w.transient(self.r);w.configure(bg=BG);w.geometry('710x380');w.minsize(650,350)
+        body=frame(w);body.pack(fill='both',expand=True,padx=24,pady=20)
+        label(body,'SUPPORT  ·  '+report['code'],11,True,LAVENDER).pack(anchor='w')
+        label(body,report['title'],21,True,wraplength=610,justify='left').pack(anchor='w',pady=(7,3))
+        label(body,report['stage']+'  ·  Incident '+report['incident'],10,color=MUTED,wraplength=610).pack(anchor='w',pady=(0,14))
+        c=card(body);c.pack(fill='x')
+        label(c,'What to do',14,True,bg=SURFACE).pack(anchor='w',padx=14,pady=(12,4))
+        label(c,report['fix'],11,bg=SURFACE,wraplength=585,justify='left').pack(anchor='w',padx=14,pady=(0,14))
+        text=diagnostics.format_report(report)
+        controls=frame(body);controls.pack(side='bottom',fill='x',pady=(12,0))
+        copied=tk.StringVar(value='')
+        label(body,'',10,color=MUTED,textvariable=copied).pack(anchor='w',pady=(5,0))
         def copy():
-            self.r.clipboard_clear();self.r.clipboard_append(text)
-        ttk.Button(buttons,text='Copy error details',command=copy).pack(side='left')
-        ttk.Button(buttons,text='Export diagnostics',command=self.export).pack(side='left',padx=8)
-        ttk.Button(buttons,text='Close',command=w.destroy).pack(side='right')
+            self.r.clipboard_clear();self.r.clipboard_append(text);copied.set('Technical details copied.')
+        detail_frame=frame(body,SURFACE)
+        detail=tk.Text(detail_frame,wrap='word',height=10,bg=SURFACE,fg=TEXT,insertbackground=TEXT,bd=0,padx=8,pady=8,font=('Consolas',10))
+        bar=ttk.Scrollbar(detail_frame,orient='vertical',style='Studio.Vertical.TScrollbar',command=detail.yview);detail.pack(fill='both',expand=True)
+        def detail_scroll(first,last):
+            bar.set(first,last)
+            if float(first)<=0 and float(last)>=1:bar.pack_forget()
+            elif not bar.winfo_manager():bar.pack(side='right',fill='y',before=detail)
+        detail.configure(yscrollcommand=detail_scroll)
+        detail.insert('1.0',text);detail.configure(state='disabled')
+        def toggle_details():
+            if detail_frame.winfo_manager():detail_frame.pack_forget();show.configure(text='Technical details');w.geometry('710x380')
+            else:detail_frame.pack(fill='both',expand=True,pady=(5,0));show.configure(text='Hide details');w.geometry('710x620')
+        show=ttk.Button(controls,text='Technical details',command=toggle_details);show.pack(side='left')
+        ttk.Button(controls,text='Copy',command=copy).pack(side='left',padx=6)
+        ttk.Button(controls,text='Export diagnostics',command=self.export).pack(side='left')
+        ttk.Button(controls,text='Close',style='Accent.TButton',command=w.destroy).pack(side='right')
+        w.bind('<Escape>',lambda _:w.destroy())
     def tab_changed(self,_):
         if not self.busy and self.layout.page=='Multiplayer':self.reload_rooms()
     def reload_maps(self,refresh=False):
@@ -121,8 +144,12 @@ class Launcher:
             self.room_tree.delete(*self.room_tree.get_children());self.rooms={}
             for item in items:
                 key=self.room_tree.insert('','end',values=(item['map_name'],f"{item['players']}/{item['capacity']}",item['map'][:8]));self.rooms[key]=item
+            self.layout.room_state.configure(text=str(len(items))+' active sessions' if items else 'No active sessions. Start one from Overview, or refresh.')
+            self.layout.sync_actions()
             self.status.set('Select a session to join.' if items else 'No active sessions. Start one on your selected map.')
+        if self.busy:return
         self.room_tree.delete(*self.room_tree.get_children());self.rooms={}
+        self.layout.room_state.configure(text='Looking for sessions…')
         self.job(browser.sessions,show,stage='Refresh multiplayer sessions')
     def selected_map(self):return self.maps.get(next(iter(self.map_tree.selection()),None))
     def play_solo(self):

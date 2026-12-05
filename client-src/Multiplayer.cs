@@ -57,12 +57,10 @@ public sealed partial class MenuPlugin {
    if(uiMpTools)Add("Back to session dashboard",()=>{uiMpTools=false;index=scroll=0;});
    string state;Peer[] peers;
    lock(mpLock){state=mpStatus;peers=mpPeers;}
-   Add("STATUS  /  "+state+"  |  "+peers.Length+" other riders",()=>{message="Public multiplayer room / current map.";});
-   Add(mpEditingName?"PLAYER NAME  /  "+mpNameDraft+"_":"PLAYER NAME  /  "+MpPlayerName(),MpEditName); if(mpTask==null||mpTask.IsCompleted)Add("JOIN  /  current map",MpJoin);
-   else Add("LEAVE  /  disconnect",MpLeave);
-   Add("SESSION BROWSER  /  find other mountains",MpBrowseSessions);
+   if(!uiMpTools)Add("Session status",()=>{message=state;});
+   if(!uiMpTools){Add("Edit display name",MpEditName);if(mpTask==null||mpTask.IsCompleted)Add("Join current map",MpJoin);else Add("Leave session",MpLeave);Add("Browse sessions",MpBrowseSessions);}
    if(mpTask==null||mpTask.IsCompleted)Add("DEV / independent cloth preview",MpToggleStitchedPreview);
-   Add("NAMEPLATES  /  "+(mpShowNames?"ON":"OFF"),()=>{mpShowNames=!mpShowNames;message="Rider nameplates "+(mpShowNames?"enabled.":"disabled.");}); if(peers.Length==0)Add("OTHER RIDERS  /  none currently riding",()=>{message="Connected riders appear here when they spawn.";});
+   if(!uiMpTools)Add("Nameplates",()=>{mpShowNames=!mpShowNames;message="Rider nameplates "+(mpShowNames?"enabled.":"disabled.");}); if(peers.Length==0)Add("OTHER RIDERS  /  none currently riding",()=>{message="Connected riders appear here when they spawn.";});
    foreach(var p in peers.OrderBy(x=>x.name).ThenBy(x=>x.id))Add("TELEPORT  /  "+p.name+(confirm=="mp:"+p.id?"  [confirm]":""),()=>MpTeleport(p.id));
  }
  static void MpJoin(){MpJoinExpected(null);}

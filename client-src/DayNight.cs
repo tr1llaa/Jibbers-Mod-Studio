@@ -50,7 +50,7 @@ public sealed partial class MenuPlugin {
    dayNextLog=Time.realtimeSinceStartup+10f;
    L.LogInfo($"DAYNIGHT_SAMPLE t={dayEnv.dayNightT:R} speed={dayEnv.timeFlowSpeed:R} fixed={dayEnv.fixedTime} update={dayEnv.updateTime} hold={dayHold}");
    DayNightSkyDiagnostic();
-   if(open&&tab==7&&!draggingScroll)Refresh();
+   if(open&&tab==7&&!draggingScroll&&hybridDrag<0)Refresh();
   }catch(Exception e){DayNightFault(e);}
  }
  static string DayMat(Material? m){
@@ -103,11 +103,8 @@ public sealed partial class MenuPlugin {
  }
  static void DayNightRows(){
   string phase=dayEnv!=null&&!dayFailed?dayEnv.dayNightT.ToString("0.000"):"waiting";
-  Add($"DAY / NIGHT   {(dayFailed?"UNAVAILABLE":dayEnabled?"ON":"MAP DEFAULT")}  |  {phase}",DayNightToggle);
-  Add(dayHold?"RESUME / native time":"PAUSE / native time",DayNightPause);
-  Add("TIME OF DAY / earlier",()=>DayNightStep(-.1f));
-  Add("TIME OF DAY / later",()=>DayNightStep(.1f));
-  Add($"DAY LENGTH / slower ({dayMultiplier:0.##}x)",()=>DayNightRate(.5f));
-  Add($"DAY LENGTH / faster ({dayMultiplier:0.##}x)",()=>DayNightRate(2f));
+  AddStatus("Native day / night cycle",dayFailed?"UNAVAILABLE":dayEnabled?"ON":"MAP DEFAULT",DayNightToggle);
+  AddStatus(dayHold?"Resume time":"Pause time",dayHold?"PAUSED":phase,DayNightPause);
+  HybridAddSlider("Time flow multiplier",.25f,8,1,()=>dayMultiplier,v=>{if(dayEnabled&&dayEnv!=null&&!dayFailed&&dayBaseSpeed!=0){dayMultiplier=v;message="Native time flow "+v.ToString("0.##")+"x.";}},dayEnabled&&dayEnv!=null&&!dayFailed&&dayBaseSpeed!=0);
  }
 }

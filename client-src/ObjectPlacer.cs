@@ -44,7 +44,7 @@ public sealed partial class MenuPlugin {
   try{
    follow.enabled=false;if(!placerEnteredOnline)MjScene.IsPaused=true;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
    var hud=Box(canvas!.transform,"JMS Object Editor HUD",24,24,530,344,bg);placerHud=hud.gameObject;Box(hud.transform,"Accent",0,0,530,4,accent);
-   Label(hud.transform,"Title","OBJECT EDITOR  /  FREE CAMERA",16,10,498,36,24,white);
+   UiIcon(hud.transform,"cube",16,16,24,uiSoft);UiTitle(hud.transform,"Title","Object editor",50,10,464,36,24);
    placerSelection=Label(hud.transform,"Object","",16,48,498,26,18,white);
    Label(hud.transform,"Controls","W A S D  Fly     Q / E  Down / Up     Shift  Fast\nRight mouse drag / Arrows  Look\nLeft click  Place (also while looking)\nBackspace  Undo    R / T  Rotate    Esc  Exit",16,80,498,82,17,muted);
    for(int i=0;i<placerNames.Length;i++){
@@ -127,7 +127,7 @@ public sealed partial class MenuPlugin {
    }
    L.LogInfo($"PLACER_NATIVE_LOADED {placerPaths[choice]} meshes={placerGhost.GetComponentsInChildren<MeshRenderer>(true).Length} geoms={prefab.GetComponentsInChildren<MjGeom>(true).Length}");
   }
-  placerGhost.SetActive(false);for(int i=0;i<placerButtons.Length;i++)if(placerButtons[i]!=null)placerButtons[i]!.color=i==choice?accent:card;if(placerSelection!=null)placerSelection.text="SELECTED  /  "+placerNames[choice];placerNotice="Aim at the snow and left-click to place.";
+  placerGhost.SetActive(false);for(int i=0;i<placerButtons.Length;i++)if(placerButtons[i]!=null)placerButtons[i]!.color=i==choice?accent:card;if(placerSelection!=null)placerSelection.text="Selected: "+placerNames[choice];placerNotice="Aim at the snow and left-click to place.";
  }
  static GameObject PlacerVisual(string name,bool preview){
   var mat=preview?placerPreviewMat:placerBoxMat;

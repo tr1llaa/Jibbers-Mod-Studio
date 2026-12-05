@@ -110,19 +110,17 @@ public sealed partial class MenuPlugin : BasePlugin {
   }else if(tab==4){MpRows();
   }else{
    PotatoRows();
-   PlacerRows();
    Add(mpPreviewEnabled?"HIDE / local rider preview":"PREVIEW / remote rider model",MpTogglePreview);
    Add("RELOAD  /  library and loadout",()=>{LoadCatalog();Refresh();});
    Add("DIAGNOSTICS  /  inspect active gear bindings",DumpGear);
-   Add("PHYSICS  /  native tuning",()=>{hybridGroup=1;Tab(2);});
-   Add("RESET  /  saved cosmetic overrides",()=>{ResetSavedCosmetics();ResetPhysics();});
-   Add("CLOSE  /  return to riding",Toggle);
+
   }
   index=Math.Clamp(index,0,Math.Max(0,labels.Count-1));
   if(index<scroll)scroll=index;if(index>=scroll+9)scroll=index-8;
   scroll=Math.Clamp(scroll,0,Math.Max(0,labels.Count-9));
   LayoutBrowser();
   HybridLayout();
+  StudioLayout();
   PaintRows();
  }
  static void PaintRows(){
@@ -130,7 +128,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   PaintScroll();
   HybridPaint();
   desc!.text=$"{currentMap}   /   {HybridNames[tab]}";
-  footer!.text=$"{message}\nF8  Close   •   Mouse wheel  Scroll   •   Arrow keys  Navigate";
+  footer!.text=(message=="Select an item."?"":message)+"\nF8  Close     ↑ ↓  Select     Enter  Activate";
  }
  static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+9)%9;uiMpTools=false;hybridDrag=-1;tweakCategory=-1;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key in launcher Settings, then refresh.";}Refresh();}
  static void Toggle(){if(f3Open)F3Close();draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(hybridShell!=null)hybridShell.SetActive(open);hybridDrag=-1;if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
@@ -147,7 +145,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   if(failed)return;
   try{
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
-   ScaleMenu();UpdateGravityState();
+   if(hybridDrag<0)UiFlushEdits();ScaleMenu();UpdateGravityState();
    StoreTick();SceneTick();PotatoTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();ParkWorldTick();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
    if(pid!=(uint)Environment.ProcessId){Press(1);f3Drag=null;hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    bool f3Pressed=Press(0x72),f8Pressed=Press(0x77);
@@ -159,7 +157,7 @@ public sealed partial class MenuPlugin : BasePlugin {
    if(!open){if(placerArmed){PlacerTick();return;}foreach(var k in new[]{0x25,0x27,0x26,0x28,0x0D,0x01})Press(k);return;}
    if(Time.realtimeSinceStartup<inputAfter){Press(1);return;}
    if(IsBrowse&&searching){if(Press(0x01)){searching=false;Click(wnd);Refresh();return;}if(SearchTick())return;}else if(IsBrowse)SearchTick();
-   if(MpNameTick())return;if(HybridGallery){if(Press(0x01))Click(wnd);if(Press(0x1B)){skyPage=false;Refresh();}return;} if(hybridDrag>=0){HybridDragTick(wnd);return;} MouseScrollTick(wnd);
+   if(MpNameTick())return;if(HybridGallery){if(Press(0x01))Click(wnd);if(Press(0x1B)){skyPage=false;Refresh();return;}if(HybridGallery)StudioSkyKeyboard();return;} if(hybridDrag>=0){HybridDragTick(wnd);return;} MouseScrollTick(wnd);
    if(IsBrowse&&Press(0xDB))SelectCategory((Category+(tab==0?12:13))%(tab==0?13:14));
    if(IsBrowse&&Press(0xDD))SelectCategory((Category+1)%(tab==0?13:14));
    if(Press(0x21)){index=Math.Max(0,index-9);Refresh();}
@@ -167,7 +165,9 @@ public sealed partial class MenuPlugin : BasePlugin {
    if(Press(0x25))Tab(hybridOrder[(Array.IndexOf(hybridOrder,tab)+8)%9]);if(Press(0x27))Tab(hybridOrder[(Array.IndexOf(hybridOrder,tab)+1)%9]);
    if(Press(0x26)){index=Math.Max(0,index-1);Refresh();}
    if(Press(0x28)){index=Math.Min(Math.Max(0,labels.Count-1),index+1);Refresh();}
+   if(Press(0xBD))StudioStepSelected(-1);if(Press(0xBB))StudioStepSelected(1);
    if(Press(0x0D))InvokeRow();
+   if(Press(0x1B)&&!searching&&!mpEditingName){Toggle();return;}
    if(Press(0x01))Click(wnd);
   }catch(Exception e){failed=true;L.LogError("MENU_DISABLED "+e);if(f3Open)F3Close();if(open){Cursor.lockState=oldLock;Cursor.visible=oldCursor;open=false;}if(canvas!=null)canvas.SetActive(false);}
  }

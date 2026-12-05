@@ -113,14 +113,10 @@ public sealed partial class MenuPlugin {
   L.LogInfo("SKY_SELECT "+choice);
  }
  static void SkyRows(){
-  Add("BACK / world",()=>{skyPage=false;index=scroll=0;});
+  Add("Back to skybox gallery",()=>{hybridSkyAdvanced=false;index=scroll=0;});
   SkyRead();
-  Add("SKYBOX / "+(skyFailed?"UNAVAILABLE":skyChoice==skyNames.Length?skyCustom:skyNames[skyChoice]),()=>SkySelect(0));
-  for(int i=0;i<skyNames.Length;i++){int n=i;Add((skyChoice==n?"ACTIVE / ":"SKY / ")+skyNames[n],()=>SkySelect(n));}
-  Add($"SKY ROTATION / {skyRotation:0}° [-]",()=>{skyRotation=Mathf.Repeat(skyRotation-30,360);SkySave();});
-  Add($"SKY ROTATION / {skyRotation:0}° [+]",()=>{skyRotation=Mathf.Repeat(skyRotation+30,360);SkySave();});
-  Add($"SKY BRIGHTNESS / {skyBrightness:0.00}x [-]",()=>{skyBrightness=Math.Max(.25f,skyBrightness-.1f);SkySave();});
-  Add($"SKY BRIGHTNESS / {skyBrightness:0.00}x [+]",()=>{skyBrightness=Math.Min(1.5f,skyBrightness+.1f);SkySave();});
+  HybridAddSlider("Sky rotation (degrees)",0,359,0,()=>skyRotation,v=>{skyRotation=v;if(hybridDrag>=0)uiSkyDirty=true;else SkySave();},!skyFailed);
+  HybridAddSlider("Sky brightness",.25f,1.5f,1,()=>skyBrightness,v=>{skyBrightness=v;if(hybridDrag>=0)uiSkyDirty=true;else SkySave();},!skyFailed);
   Add("SKY CREDIT / NASA star map",()=>{message="NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps, 2012).";});
   Add("CUSTOM SKY / refresh PNG panoramas",()=>{message="Place 2:1 PNGs (up to 4096px) in work/ingame-menu/skyboxes.";});
   try{foreach(var path in Directory.EnumerateFiles(SkyCustomFolder,"*.png").OrderBy(x=>x).Take(40)){string n=Path.GetFileName(path);Add((skyChoice==skyNames.Length&&skyCustom==n?"ACTIVE / ":"CUSTOM / ")+n,()=>SkySelect(skyNames.Length,n));}}catch(Exception e){L.LogWarning("SKY_LIST "+e.Message);}

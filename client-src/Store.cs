@@ -47,7 +47,7 @@ public sealed partial class MenuPlugin {
   foreach(var item in matches){var x=item;Add((x.downloaded?"OWNED  /  ":"GET  /  ")+x.name,()=>{if(x.downloaded){message="Already downloaded. Use Skins or Maps.";}else StartStoreJob("download",x.id);});}
  }
  static bool SearchTick(){
-  if(!searching){for(int k=65;k<=90;k++)Press(k);for(int k=48;k<=57;k++)Press(k);Press(0x20);Press(0x08);Press(0x1B);return false;}
+  if(!searching){for(int k=65;k<=90;k++)Press(k);for(int k=48;k<=57;k++)Press(k);Press(0x20);Press(0x08);return false;}
   bool changed=false;
   if(Press(0x0D)||Press(0x1B)){searching=false;message="Search filter applied.";Refresh();return true;}
   if(Press(0x08)&&Query.Length>0){Query=Query[..^1];changed=true;}

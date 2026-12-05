@@ -28,7 +28,7 @@ public sealed partial class MenuPlugin {
   Position(scrollTrack.rectTransform,958,ListStart,20,ListHeight);
   Position(scrollThumb.rectTransform,961,ThumbY,14,ThumbHeight);
   scrollThumb.color=draggingScroll?white:accent;
-  Position(prevButton!.rectTransform,IsBrowse?266:22,658,112,24);
+  Position(prevButton!.rectTransform,StudioNative?262:IsBrowse?266:22,658,112,24);
   prevButton.color=scroll>0?accent:card;nextButton!.color=scroll<MaxScroll?accent:card;
   pageLabel!.text=labels.Count==0?"0 items":$"{scroll+1}–{Math.Min(scroll+9,labels.Count)} of {labels.Count}";
  }
@@ -47,12 +47,12 @@ public sealed partial class MenuPlugin {
  }
  static bool MouseControlClick(float x,float y){
   if(x>=944&&x<978&&y>=13&&y<47){Toggle();return true;}
-  if(y>=658&&y<682){
-   float left=IsBrowse?266:22;
+  if(prevButton!.gameObject.activeSelf&&y>=658&&y<682){
+   float left=StudioNative?262:IsBrowse?266:22;
    if(x>=left&&x<left+112){ScrollTo(scroll-9);return true;}
    if(x>=866&&x<978){ScrollTo(scroll+9);return true;}
   }
-  if(MaxScroll>0&&x>=958&&x<978&&y>=ListStart&&y<ListStart+ListHeight){
+  if(scrollTrack!.gameObject.activeSelf&&MaxScroll>0&&x>=958&&x<978&&y>=ListStart&&y<ListStart+ListHeight){
    draggingScroll=true;dragOffset=y>=ThumbY&&y<ThumbY+ThumbHeight?y-ThumbY:ThumbHeight/2;
    DragScroll(y);PaintScroll();return true;
   }
@@ -67,7 +67,7 @@ public sealed partial class MenuPlugin {
    if((GetAsyncKeyState(0x01)&0x8000)==0){draggingScroll=false;PaintScroll();}
    else if(MenuPoint(wnd,out _,out var dragY))DragScroll(dragY);
   }
-  if(wheelUnavailable||MaxScroll==0||!MenuPoint(wnd,out float x,out float y)||x<(IsBrowse?266:22)||x>=980||y<ListStart||y>=ListStart+ListHeight)return;
+  if(wheelUnavailable||MaxScroll==0||!MenuPoint(wnd,out float x,out float y)||x<(StudioNative?262:IsBrowse?266:22)||x>=980||y<ListStart||y>=ListStart+ListHeight)return;
   try{
    float delta=Input.mouseScrollDelta.y;
    if(float.IsFinite(delta)&&Math.Abs(delta)>.001f)ScrollTo(scroll-Math.Sign(delta)*Math.Clamp(Mathf.CeilToInt(Math.Abs(delta))*3,1,18));

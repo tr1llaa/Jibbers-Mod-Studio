@@ -15,7 +15,7 @@ public sealed partial class MenuPlugin {
   }catch(Exception e){L.LogWarning("UI_ART "+name+" "+e.Message);return null;}
  }
  static void UiRound(Image im,float w,float h,string name){
-  if(w<22||h<22||name is "Hybrid shell" or "Panel" or "Sidebar" or "Scrollbar track" or "Scrollbar thumb" or "Session hero" or "Hero accent" or "Thumbnail")return;
+  if(w<8||h<8||name is "Hybrid shell" or "Panel" or "Sidebar" or "Session hero" or "Hero accent" or "Thumbnail")return;
   var s=UiSprite("rounded");if(s==null)return;im.sprite=s;im.type=Image.Type.Sliced;
  }
  static Image UiIcon(Transform parent,string key,float x,float y,float sz,Color col){

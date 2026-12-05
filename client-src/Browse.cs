@@ -116,7 +116,7 @@ public sealed partial class MenuPlugin {
  }
  static void BuildCategorizedStore(){
   var found=StoreItems(storeCategory).Where(e=>TextMatch(e.name+" "+e.tags+" "+e.id)).OrderByDescending(Active).ThenByDescending(e=>e.downloaded).ThenBy(e=>e.name,StringComparer.OrdinalIgnoreCase).ToList();
-  foreach(var item in found){var e=item;AddStatus(e.name,Active(e)?"ACTIVE":e.downloaded?(e.kind=="Map"?"DOWNLOADED":"VIEW VARIANTS"):e.kind=="Model"?"GET MODEL":"DOWNLOAD",()=>{if(e.downloaded){if(e.kind=="Map"){message="Open Maps to select this mountain.";return;}skinCategory=storeCategory;skinFamily="";fittingModel=false;skinSearch="";var matches=LocalItems(skinCategory).Where(x=>x.id==e.id).Select(FamilyKey).Distinct().ToArray();if(matches.Length==1)skinFamily=matches[0];Tab(0);message="Select a downloaded skin variant; unsupported models show their reason.";return;}StartStoreJob("download",e.id);});}
+  foreach(var item in found){var e=item;AddStatus(e.name,Active(e)?"ACTIVE":e.downloaded?(e.kind=="Map"?"DOWNLOADED":"VIEW VARIANTS"):e.kind=="Model"?"GET MODEL":"DOWNLOAD",()=>{if(e.downloaded){if(e.kind=="Map"){Tab(1);message="Select your downloaded mountain.";return;}skinCategory=storeCategory;skinFamily="";fittingModel=false;skinSearch="";var matches=LocalItems(skinCategory).Where(x=>x.id==e.id).Select(FamilyKey).Distinct().ToArray();if(matches.Length==1)skinFamily=matches[0];Tab(0);message="Select a downloaded skin variant; unsupported models show their reason.";return;}StartStoreJob("download",e.id);});}
   if(found.Count==0)AddStatus(online.Count==0?"Store empty — set key in launcher or refresh":"No matching mods","",()=>{});
  }
  static void SelectCategory(int cat){draggingScroll=false;if(tab==0){skinCategory=cat;skinFamily="";fittingModel=false;skinSearch="";}else storeCategory=cat;index=scroll=0;searching=false;message="Select an item.";Refresh();}
@@ -125,7 +125,7 @@ public sealed partial class MenuPlugin {
   if(i==1){if(tab==0){if(skinFamily.Length>0&&!searching&&Query.Length==0)BackFamily();else{Query="";searching=false;}}else{storeKind=(storeKind+1)%3;}}
   if(i==2){if(tab==0){if(skinCategory==0)ResetSavedCosmetics();else ResetSavedCosmetic(categorySlots[skinCategory]);message="Cosmetic overrides reset.";}else ownership=(ownership+1)%3;}
   if(i==3){if(tab==0){LoadCatalog();message="Local library refreshed.";}else StartStoreJob("browse",0);}
-  if(i==4){if(tab==0){storeCategory=skinCategory;Tab(3);return;}else StartStoreJob("configure-key",0);}
+  if(i==4){if(tab==0){storeCategory=skinCategory;Tab(3);return;}else{Query="";searching=false;}}
   index=scroll=0;Refresh();
  }
  static void CreateBrowser(){
@@ -172,7 +172,7 @@ public sealed partial class MenuPlugin {
   controlText[0].text=(searching?"Type: ":"Search: ")+(Query==""?"All names":Query);
   controlText[1].text=tab==0?(skinFamily.Length>0&&Query.Length==0?"Back":"Clear search"):new[]{"All types","Skins","Models"}[storeKind];
   controlText[2].text=tab==0?"Reset skin":new[]{"All items","Downloaded","Available"}[ownership];
-  controlText[3].text="Refresh";controlText[4].text=tab==0?"Open store":"Check key";
+  controlText[3].text="Refresh";controlText[4].text=tab==0?"Open store":"Clear search";
   controlBg[0].color=searching?accent:card;
  }
  static bool BrowseClick(float x,float y){

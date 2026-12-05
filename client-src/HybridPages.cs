@@ -12,7 +12,7 @@ public sealed partial class MenuPlugin {
  static readonly Image[] uiMapIcon=new Image[9],uiGearIcon=new Image[9];
  static bool UiMpDashboard=>tab==4&&!mpBrowsingSessions&&!uiMpTools;
  static bool UiMapGrid=>tab==1;
- static bool UiGearGrid=>tab==0&&!fittingModel;
+ static bool UiGearGrid=>tab==0&&!fittingModel||tab==3;
  static void UiCreatePages(){
   uiMpRoot=new GameObject("Multiplayer dashboard");uiMpRoot.transform.SetParent(panel!.transform,false);var t=uiMpRoot.transform;
   uiMpCurrentTab=Box(t,"Current session",22,98,184,38,accent);Label(uiMpCurrentTab.transform,"Title","Current session",0,0,184,38,16,white,TextAnchor.MiddleCenter);
@@ -24,7 +24,7 @@ public sealed partial class MenuPlugin {
   uiMpMap=UiTitle(hero.transform,"Map","",18,46,570,55,35);
   uiMpState=Label(hero.transform,"Connection","",20,101,560,29,18,white);
   uiMpJoinBg=Box(hero.transform,"Join",20,158,264,42,accent);uiMpJoin=Label(uiMpJoinBg.transform,"Title","Join current map",0,0,264,42,17,white,TextAnchor.MiddleCenter);
-  UiButton(hero.transform,"Browse","Browse other mountains",294,158,296,42);
+  Label(hero.transform,"Info","Select Server browser to find other mountains.",294,158,296,42,14,muted);
   var profile=Box(t,"Player profile",644,150,334,218,uiPanel);UiIcon(profile.transform,"users",18,16,30,uiSoft);UiTitle(profile.transform,"Title","Your profile",61,14,256,32,19);
   Label(profile.transform,"Name label","DISPLAY NAME",18,61,292,20,12,muted);
   uiMpName=UiTitle(profile.transform,"Name","",18,84,292,34,23);UiButton(profile.transform,"Edit name","Edit name",18,158,298,42);
@@ -57,10 +57,11 @@ public sealed partial class MenuPlugin {
    for(int i=0;i<9;i++){int k=scroll+i;var b=map?uiMapCards[i]:uiGearCards[i];b.gameObject.SetActive(k<labels.Count);if(k>=labels.Count)continue;
     var title=map?uiMapTitle[i]:uiGearTitle[i];var state=map?uiMapState[i]:uiGearState[i];var art=map?uiMapArt[i]:uiGearArt[i];var icon=map?uiMapIcon[i]:uiGearIcon[i];
     b.color=k==index?new Color(.24f,.20f,.39f,1):card;title.text=labels[k];state.text=statuses[k].Length>0?statuses[k]:"Select";state.color=statuses[k].StartsWith("ACTIVE")?green:muted;
-    string file=map?UiMapArt(labels[k]):UiGearArtFor(labels[k]);UiSetPicture(art,file);icon.gameObject.SetActive(art.texture==null);
+    string file=map?UiMapArt(labels[k]):tab==3?UiStoreArtFor(labels[k]):UiGearArtFor(labels[k]);UiSetPicture(art,file);icon.gameObject.SetActive(art.texture==null);
    }
   }
  }
+ static string UiStoreArtFor(string label){var e=StoreItems(storeCategory).FirstOrDefault(x=>x.name==label);return e==null?"":"mod-"+e.id+".jpg";}
  static string UiGearArtFor(string label){
   var group=LocalItems(skinCategory).Where(e=>label.StartsWith(e.name,StringComparison.OrdinalIgnoreCase)||label.StartsWith(e.package,StringComparison.OrdinalIgnoreCase)&&e.package.Length>0).FirstOrDefault();
   if(group!=null)return "mod-"+group.id+".jpg";
@@ -72,7 +73,7 @@ public sealed partial class MenuPlugin {
    if(x>=214&&x<398&&y>=98&&y<136){MpBrowseSessions();Refresh();return true;}
    if(x>=798&&x<978&&y>=98&&y<136){uiMpTools=true;index=scroll=0;Refresh();return true;}
    if(y>=308&&y<350&&x>=42&&x<306){if(mpTask!=null&&!mpTask.IsCompleted)MpLeave();else MpJoin();Refresh();return true;}
-   if(y>=308&&y<350&&x>=316&&x<612){MpBrowseSessions();Refresh();return true;}
+
    if(y>=308&&y<350&&x>=662&&x<960){MpEditName();Refresh();return true;}
    if(y>=576&&y<614&&x>=40&&x<614){uiMpTools=true;index=scroll=0;Refresh();return true;}
    if(y>=485&&y<523&&x>=662&&x<960){mpShowNames=!mpShowNames;Refresh();return true;}
@@ -82,6 +83,7 @@ public sealed partial class MenuPlugin {
   bool map=UiMapGrid,gear=UiGearGrid;if(map||gear){
    float left=map?22:266,top=map?154:268,stepX=map?321:230,stepY=map?164:128,w=map?310:220,h=map?153:120;
    if(x>=left&&x<left+3*stepX&&y>=top&&y<top+3*stepY){int c=(int)((x-left)/stepX),r=(int)((y-top)/stepY);int k=scroll+r*3+c;if((x-left)%stepX<w&&(y-top)%stepY<h&&k<labels.Count){index=k;InvokeRow();}return true;}
+   if(x>=left&&x<950&&y>=top&&y<650)return true;
   }
   return false;
  }

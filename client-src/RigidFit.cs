@@ -44,10 +44,9 @@ public sealed partial class MenuPlugin {
  static void BuildRigidFitRows(string slot){
    if(!rigidActive.TryGetValue(slot,out var r)||r.root==null){AddStatus("Equip a model before adjusting fit","",()=>{fittingModel=false;});return;}
    var f=GetRigidFit(r);
-   void Change(Action change){change();ApplyRigidFit(r);SaveRigidFits();message="Fit updated for "+r.entry.name+" (shared by its variants).";}
+   void Change(Action change){change();ApplyRigidFit(r);if(hybridDrag>=0)uiFitDirty=true;else SaveRigidFits();message="Fit updated for "+r.entry.name+" (shared by its variants).";}
    void Axis(string name,Func<float> get,Action<float> set,float step,float min,float max,string format){
-     AddStatus(name+"  -",get().ToString(format),()=>Change(()=>set(Math.Clamp(get()-step,min,max))));
-     AddStatus(name+"  +",get().ToString(format),()=>Change(()=>set(Math.Clamp(get()+step,min,max))));
+     HybridAddSlider(name,min,max,name=="Scale"?1:0,get,v=>Change(()=>set(v)));
    }
    Axis("Sideways",()=>f.x,v=>f.x=v,.0025f,-.15f,.15f,"0.0000 m");
    Axis("Height",()=>f.y,v=>f.y=v,.0025f,-.15f,.15f,"0.0000 m");
