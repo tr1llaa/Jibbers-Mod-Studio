@@ -19,3 +19,5 @@ No stable profile, Steam game files, main branch, or release channels modified.
 
 ## Remaining
 No in-game visual or physics test: Jibbers is already running in another hybrid-ui test runtime (PID 9480), not interrupted. Do not mark gameplay verified or publish yet. Legacy scope intentionally limited to validated schema; unknown variants refused. Damuels remains blocked on author/source geometry. Test packages and generated assets are local untracked test data, not part of commit.
+
+Live test update: user confirmed crazyKwesiLand worked in isolated runtime; all three installed bundle hashes verified and game started. No claim of exhaustive physics or multiplayer testing.
