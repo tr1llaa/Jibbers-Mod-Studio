@@ -65,33 +65,46 @@ def store_job(action,mid=None):
         return False
     return True
 def acquire_model_dependencies(mid):
-    """Only resolve explicit mod.io dependencies for the selected downloaded skin."""
-    item=next((x for x in ll.library() if x['id']==mid),None)
-    if not item or 'skin' not in {t.casefold() for t in item['tags']}:return 0
+    """Resolve only explicit, verified dependencies; support skins in mixed model packs."""
+    items=ll.library()
+    item=next((x for x in items if int(x['id'])==int(mid)),None)
+    if not item:return 0
+    tags={str(t).casefold() for t in item['tags']}
+    if 'map' in tags or not tags&{'skin','model','clothing'}:return 0
     src=ll.cache_root()/'mods'/str(mid)/'src'
-    parents={str(e.model_uuid).lower() for e in lg.classify(src,lambda _:None)[0] if e.parent_is_model and e.model_uuid}
+    parents={str(e.model_uuid).lower() for e in lg.classify(src,lambda _:None,registry={})[0] if e.parent_is_model and e.model_uuid}
     if not parents:return 0
+    def ids(root):
+        return {str(cfg.get('id')).lower() for _,cfg in lg._load_configs(root,lambda _:None)
+                if lg._is_uuid(cfg.get('id')) and 'slot' in cfg and 'parent' not in cfg}
     known=set()
-    for row in ll.library():
-        if not {'model','clothing'}&{t.casefold() for t in row['tags']}:continue
-        for _,cfg in lg._load_configs(ll.cache_root()/'mods'/str(row['id'])/'src',lambda _:None):
-            if 'slot' in cfg and 'parent' not in cfg:known.add(str(cfg.get('id')).lower())
+    downloaded=set()
+    for row in items:
+        if 'map' in {str(t).casefold() for t in row['tags']}:continue
+        candidate=int(row['id']);downloaded.add(candidate)
+        known.update(ids(ll.cache_root()/'mods'/str(candidate)/'src'))
     missing=parents-known
     if not missing:return 0
-    dep=ll._api_get('%s/mods/%s/dependencies'%(ll._GAME_PATH,mid),_limit=10)
-    count=0;budget=64*1024*1024
-    for row in dep.get('data',[])[:3]:
-        candidate=map_id(row.get('mod_id'))
-        if candidate==mid:continue
-        meta=ll._fetch_mod(candidate);tags={t.casefold() for t in meta['tags']}
+    # Larger explicit dependency sets are common with multi-piece packs.
+    # Bound total download size and candidate count; never guess by display name.
+    dep=ll._api_get('%s/mods/%s/dependencies'%(ll._GAME_PATH,mid),_limit=32)
+    count=0;budget=64*1024*1024;seen=set()
+    for row in dep.get('data',[])[:32]:
+        try:candidate=map_id(row.get('mod_id'))
+        except (TypeError,ValueError):continue
+        if candidate==mid or candidate in seen or candidate in downloaded:continue
+        seen.add(candidate)
+        meta=ll._fetch_mod(candidate);tags={str(t).casefold() for t in meta['tags']}
         size=int((meta.get('file') or {}).get('size') or 0)
-        if not {'model','clothing'}&tags or 'map' in tags or not 0<size<=budget:continue
+        if not {'model','clothing','skin'}&tags or 'map' in tags or not 0<size<=budget:continue
         lp.atomic(JOB,{'status':'working','message':'Downloading required model: '+meta['name']})
         root=ll.acquire(candidate,log=lambda _:None);budget-=size
-        ids={str(cfg.get('id')).lower() for _,cfg in lg._load_configs(root,lambda _:None) if 'slot' in cfg and 'parent' not in cfg}
-        if ids&missing:count+=1;missing-=ids
-        if not missing:break
+        matched=ids(root)&missing
+        if matched:count+=1;missing-=matched
+        if not missing:return count
+    if missing:raise RuntimeError('Required parent model not available: '+', '.join(sorted(missing))[:512]+'. Install the exact model from the mod.io dependencies and retry.')
     return count
+
 def map_id(value):
     x=str(value)
     if not x.isascii() or not x.isdecimal() or int(x)<=0:raise ValueError('Invalid map ID')
@@ -99,7 +112,7 @@ def map_id(value):
 def local_maps(items):
     return [{'id':map_id(x['id']),'name':x['name'],'kind':'map','slot':'map','path':''} for x in items if 'map' in {str(y).casefold() for y in x['tags']}]
 def safe_png(p,root):
-    return p.is_file() and p.suffix.lower()=='.png' and p.resolve().is_relative_to(root.resolve()) and p.stat().st_size<=32*1024*1024
+    return p.is_file() and not p.is_symlink() and p.suffix.lower()=='.png' and p.resolve().is_relative_to(root.resolve()) and p.stat().st_size<=32*1024*1024
 def _slot_hint(tags):
     found={lg._ALIASES.get(str(t).strip().lower()) for t in tags}
     found.discard(None)
@@ -112,23 +125,26 @@ def _material_value(value,default):
     except (ValueError,TypeError):return default
 def gear_rows(roots,preview_root=None):
     """Inventory every verified package; distinguish unsupported geometry from usable art."""
-    registry={};prepared={};cloth_prepared={}
+    registry={};prepared={};cloth_prepared={};prepare_errors={}
     for mid,root,tags,title in roots:
         for p,c in lg._load_configs(root,lambda _:None):
             if c.get('id') and 'slot' in c and 'parent' not in c:
                 key=str(c['id']).lower()
                 registry.setdefault(key,c)
-                if preview_root is not None and mid>0 and key not in prepared:
+                if preview_root is not None and mid>0 and key not in prepared and key not in cloth_prepared:
                     try:
-                        from rigid_gear import prepare_rigid
-                        if not p.resolve().is_relative_to(root.resolve()):continue
-                        if (p.parent/'piece.json').is_file() and c.get('slot')=='top':
+                        from rigid_gear import prepare_rigid,MAX_CACHE
+                        if not p.resolve().is_relative_to(root.resolve()):raise ValueError('Model configuration outside package')
+                        if (p.parent/'piece.json').is_file():
+                            if lg._ALIASES.get(str(c.get('slot') or '').strip().lower())!='top':raise ValueError('Native cloth model for this slot is not implemented')
                             from native_cloth import validate_piece
                             import hashlib
                             piece=validate_piece(p.parent/'piece.json','top')
                             blob=json.dumps(piece,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()
                             # Current native top TextAsset has a fixed payload capacity.
-                            if len(blob)>175289 or c.get('blocked-slots-count',0) or (c.get('cloth-collider') or {}).get('enabled'):continue
+                            if len(blob)>175289:raise ValueError('Garment exceeds native top definition capacity')
+                            if c.get('blocked-slots-count',0):raise ValueError('Model requires native blocked-slot support')
+                            if (c.get('cloth-collider') or {}).get('enabled'):raise ValueError('Model requires native cloth collider support')
                             cache=preview_root.parent/'cloth-models';cache.mkdir(parents=True,exist_ok=True)
                             target=cache/(hashlib.sha256(blob).hexdigest()+'.json')
                             if not target.exists() or target.read_bytes()!=blob:
@@ -136,17 +152,18 @@ def gear_rows(roots,preview_root=None):
                             cloth_prepared[key]=str(target.resolve())
                             continue
                         mesh=prepare_rigid(p)
-                        if mesh['cloth_collider'] or c.get('blocked-slots-count',0):continue
+                        if mesh['cloth_collider']:raise ValueError('Model requires native cloth collider support')
+                        if c.get('blocked-slots-count',0):raise ValueError('Model requires native blocked-slot support')
                         import hashlib
                         blob=json.dumps(mesh,separators=(',',':'),allow_nan=False).encode()
-                        if len(blob)>12*1024*1024:continue
+                        if len(blob)>MAX_CACHE:raise ValueError("Prepared geometry exceeds 32 MiB cache budget")
                         preview_root.mkdir(parents=True,exist_ok=True)
                         target=preview_root/(mesh['id']+'-'+hashlib.sha256(blob).hexdigest()+'.json')
                         if not target.exists() or hashlib.sha256(target.read_bytes()).hexdigest()!=hashlib.sha256(blob).hexdigest():
                             tmp=target.with_suffix('.tmp')
                             tmp.write_bytes(blob);tmp.replace(target)
                         prepared[key]=(str(target.resolve()),mesh['slot'])
-                    except (OSError,ValueError,TypeError,KeyError,OverflowError):pass
+                    except (OSError,ValueError,TypeError,KeyError,OverflowError) as exc:prepare_errors[key]=ll._sanitize(exc)[:300]
     rows=[];seen=set()
     for mid,root,tags,title in roots:
         entries,model=lg.classify(root,lambda _:None,registry=registry)
@@ -156,30 +173,34 @@ def gear_rows(roots,preview_root=None):
             if ident in seen:continue
             seen.add(ident)
             ok=bool(e.png and safe_png(e.png,root))
+            if ok:
+                from PIL import Image
+                try:
+                    with Image.open(e.png) as im:
+                        if im.format!='PNG' or min(im.size)<1 or max(im.size)>4096:raise ValueError('Image dimensions')
+                        im.verify()
+                except (OSError,ValueError,Image.DecompressionBombError):ok=False
             known_top=e.model_uuid==lg.JACKET_HOODDOWN_UUID
             known_goggles=e.model_uuid==lg.RIMLESS_GOGGLES_UUID
             compatibility='live' if ok and (slot in ('board','helmet','mittens','skis','bindings','poles','pants') or slot=='top' and known_top or slot=='goggles' and (known_goggles or not e.parent_is_model) or slot=='boots' and not e.parent_is_model) and (not e.parent_is_model or e.slot is not None) else 'unsupported'
-            if not ok:reason='Missing base PNG; skin variant has no usable albedo.'
-            elif e.parent_is_model and str(e.model_uuid).lower() not in registry:reason='Parent model not available; download the required model.'
+            if e.parent_is_model and str(e.model_uuid).lower() not in registry:reason='Parent model not available; download the required model ('+str(e.model_uuid)+').'
+            elif not ok:reason='Invalid or oversized base PNG (maximum 4096 pixels).' if e.png else 'Missing base PNG; skin variant has no usable albedo.'
             elif compatibility=='unsupported':reason='No verified texture or mesh binding for this model.'
             elif e.parent_is_model and not (known_top or known_goggles):reason='Texture only; custom mesh is not imported.'
             else:reason='Live texture replacement; requires the matching equipped piece.'
-            if slot=='top' and not e.parent_is_model and e.parent.casefold()=='tshirt' and ok:
+            import re
+            color_only=not e.png and isinstance(e.cfg.get('color'),str) and bool(re.fullmatch(r'#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?',e.cfg['color']))
+            if slot=='top' and not e.parent_is_model and e.parent.casefold()=='tshirt' and (ok or color_only):
                 compatibility='cloth-skin';reason='Native T-shirt material; preserves cloth simulation.'
             if slot=='top' and e.parent.casefold()=='longsleeve':
                 compatibility='unsupported';reason='Requires LongSleeve cloth geometry; stock demo only includes TShirt.'
             preview=prepared.get(e.model_uuid or '')
-            if preview and ok:
-                try:
-                    from PIL import Image
-                    with Image.open(e.png) as im:
-                        if im.format!='PNG' or min(im.size)<1 or max(im.size)>4096:raise ValueError('Image dimensions')
-                        im.verify()
-                except (OSError,ValueError):ok=False
             if preview and (ok or not e.png):
                 slot=preview[1];compatibility='rigid';reason='Experimental local model preview with exact parent geometry.'
-            elif e.parent_is_model and e.slot and str(e.model_uuid).lower() in registry and slot in ('helmet','goggles','accessory','top'):
-                compatibility='unsupported';reason='Requires matching supported model geometry.'
+            elif not preview and e.parent_is_model and e.slot and str(e.model_uuid).lower() in registry and slot in ('helmet','goggles','accessory','top'):
+                compatibility='unsupported';reason=prepare_errors.get(str(e.model_uuid).lower(),'Requires matching supported model geometry.')
+            if compatibility=='unsupported' and e.model_uuid in prepare_errors and (ok or not e.png):
+                reason=prepare_errors[e.model_uuid]
             cloth=cloth_prepared.get(e.model_uuid or '')
             if cloth and slot=='top' and (ok or not e.png):
                 compatibility='cloth-model';reason='Native cloth model with matching skin; restart required.'
@@ -192,7 +213,7 @@ def gear_rows(roots,preview_root=None):
             preview=prepared.get(str(c['id']).lower());cloth=cloth_prepared.get(str(c['id']).lower())
             rows.append({'id':mid,'name':str(c.get('name') or title),'kind':'model','slot':preview[1] if preview else slot,'path':'',
                          'geometry':preview[0] if preview else cloth or '', 'color':'#FFFFFF',
-                         'compatibility':'rigid' if preview else 'cloth-model' if cloth else 'unsupported','reason':'Experimental local model preview; choose a matching skin for color and texture.' if preview else 'Native cloth geometry; restart required.' if cloth else 'Custom model geometry is not supported for this piece.',
+                         'compatibility':'rigid' if preview else 'cloth-model' if cloth else 'unsupported','reason':'Experimental local model preview; choose a matching skin for color and texture.' if preview else 'Native cloth geometry; restart required.' if cloth else prepare_errors.get(str(c['id']).lower(),'Custom model geometry is not supported for this piece.'),
                          'parent':str(c['id']),'package':title})
         if not entries and not any(x['id']==mid and x['package']==title for x in rows):
             rows.append({'id':mid,'name':title,'kind':'model' if model or any(str(t).lower()=='model' for t in tags) else 'skin','slot':_slot_hint(tags),'path':'','compatibility':'unsupported','reason':'No recognizable model or skin configuration found.','parent':'','package':title})
@@ -437,7 +458,7 @@ def resolve_peer_garment(slot,mid,parent,digest):
 def resolve_peer_rigid(slot,mid,parent,digest,skinmid,skinsha):
     """Resolve exact authored model + optional texture; never install into the rider."""
     import hashlib,re,uuid,modio_default
-    from rigid_gear import prepare_rigid
+    from rigid_gear import prepare_rigid,MAX_CACHE
     from PIL import Image
     if slot not in ('helmet','goggles','accessory') or not re.fullmatch('[1-9][0-9]{0,9}',mid) or str(uuid.UUID(parent))!=parent or not re.fullmatch('[a-f0-9]{64}',digest):raise ValueError('Invalid rigid model identity')
     if not re.fullmatch('[1-9][0-9]{0,9}',skinmid) or not re.fullmatch('[a-f0-9]{64}',skinsha):raise ValueError('Invalid rigid skin identity')
@@ -460,14 +481,14 @@ def resolve_peer_rigid(slot,mid,parent,digest,skinmid,skinsha):
         tmp=p.with_suffix('.tmp')
         try:tmp.write_bytes(blob);tmp.replace(p)
         finally:tmp.unlink(missing_ok=True)
-    if not valid(model,digest,12*1024*1024):
-        root=acquire(mid,{'model','clothing'})
+    if not valid(model,digest,MAX_CACHE):
+        root=acquire(mid,{'model','clothing','skin'})
         for p,c in lg._load_configs(root,lambda _:None):
             if str(c.get('id','')).lower()!=parent or 'parent' in c or not p.resolve().is_relative_to(root.resolve()):continue
             mesh=prepare_rigid(p)
             if mesh['slot']!=slot or mesh['cloth_collider'] or c.get('blocked-slots-count',0):continue
             blob=json.dumps(mesh,separators=(',',':'),allow_nan=False).encode()
-            if len(blob)<=12*1024*1024 and hashlib.sha256(blob).hexdigest()==digest:write(model,blob);break
+            if len(blob)<=MAX_CACHE and hashlib.sha256(blob).hexdigest()==digest:write(model,blob);break
         else:raise RuntimeError('Exact remote model version unavailable')
     if skinsha!='0'*64 and not valid(texture,skinsha,32*1024*1024):
         root=acquire(skinmid,{'skin','model','clothing'})

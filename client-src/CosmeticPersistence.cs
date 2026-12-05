@@ -27,7 +27,7 @@ public sealed partial class MenuPlugin {
    LoadCosmeticChoices();
    try{
      var rec=new SavedCosmetic{id=e.id,slot=e.slot,name=e.name,parent=e.parent,kind=e.kind,compatibility=e.compatibility,choice=e.choice,
-       texture=CosmeticSaveStore.Hash(e.path,32*1024*1024),geometry=CosmeticSaveStore.Hash(e.geometry,12*1024*1024)};
+       texture=CosmeticSaveStore.Hash(e.path,32*1024*1024),geometry=CosmeticSaveStore.Hash(e.geometry,RigidCacheLimit)};
      var next=new Dictionary<string,SavedCosmetic>(savedCosmetics!){[e.slot]=rec};
      CommitCosmetics(next);cosmeticAttempts[e.slot]=-1;cosmeticRetryAt.Remove(e.slot);mpNextLook=0;mpRigidCaptureAt=0;
      if(!cosmeticSaveBlocked)L.LogInfo("COSMETIC_SAVED "+e.slot+" "+e.name);
@@ -46,7 +46,7 @@ public sealed partial class MenuPlugin {
  }
  static Entry? FindSavedCosmetic(SavedCosmetic rec){
    foreach(var e in entries.Where(e=>e.id==rec.id&&e.slot==rec.slot&&e.name==rec.name&&e.parent==rec.parent&&e.kind==rec.kind&&e.compatibility==rec.compatibility&&e.choice==rec.choice)){
-     try{if(CosmeticSaveStore.Hash(e.path,32*1024*1024)==rec.texture&&CosmeticSaveStore.Hash(e.geometry,12*1024*1024)==rec.geometry)return e;}catch{}
+     try{if(CosmeticSaveStore.Hash(e.path,32*1024*1024)==rec.texture&&CosmeticSaveStore.Hash(e.geometry,RigidCacheLimit)==rec.geometry)return e;}catch{}
    }
    return null;
  }
