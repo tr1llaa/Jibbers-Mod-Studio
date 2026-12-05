@@ -17,7 +17,7 @@ public sealed partial class MenuPlugin {
    public cd Original=null!,Candidate=null!;
    public Entry Selection=null!;
    public Entry? PriorChoice;
-   public int OldVertices,ExpectedVertices,Frame;
+   public int OldVertices,ExpectedVertices,Frame;public float SettleAt;public MpClothSnapshot? BeforeShape;
    public float Deadline;
    public bool Rollback,ReturnToBaseline;public WardrobeArt? PantsArt,TopArt;
  }
@@ -169,8 +169,9 @@ public sealed partial class MenuPlugin {
        }else WardrobeAddPair(candidate,pair);
      }
      if(count!=1)throw new InvalidOperationException("Native outfit has no unique top entry");
-     if(wardrobeBaselineManager!=m){wardrobeBaselineManager=m;wardrobeBaselineEntries=originals;wardrobeBaselinePiece=old;wardrobeBaselineParent=NativeTopParent();wardrobeBaselineVertices=oldVertices;wardrobeBaselineArt=CaptureWardrobeArt(m,1);}
-     wardrobeChange=new WardrobeChange{Manager=m,Before=originals,After=candidate,Original=old,Candidate=piece,Selection=e,PriorChoice=clothSessionChoice,OldVertices=oldVertices,ExpectedVertices=expectedVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12};
+     var beforeShape=MpCaptureStitchedCloth(MpFindRider()??throw new InvalidOperationException("Rider missing before rebuild"));WardrobeLogShape(beforeShape,"BEFORE");
+     if(wardrobeBaselineManager!=m){wardrobeBaselineShape=beforeShape;wardrobeBaselineManager=m;wardrobeBaselineEntries=originals;wardrobeBaselinePiece=old;wardrobeBaselineParent=NativeTopParent();wardrobeBaselineVertices=oldVertices;wardrobeBaselineArt=CaptureWardrobeArt(m,1);}
+     wardrobeChange=new WardrobeChange{Manager=m,Before=originals,After=candidate,Original=old,Candidate=piece,Selection=e,PriorChoice=clothSessionChoice,BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=oldVertices,ExpectedVertices=expectedVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12};
      L.LogInfo($"WARDROBE_NATIVE_REBUILD_BEGIN old={oldVertices} candidate={expectedVertices}");
      m.bjy(candidate,true);
      message="Rebuilding native garment...";
@@ -189,12 +190,13 @@ public sealed partial class MenuPlugin {
      cd? prior=null;foreach(var x in m.ljx)if(x!=null&&x.lpb!=null&&x.lpb.lpy==1){if(prior!=null)throw new InvalidOperationException("Ambiguous top");prior=x.lpb;}
      if(prior==null)throw new InvalidOperationException("Current top unavailable");int n=WardrobeValidateCloth(m,prior);if(n==0)throw new InvalidOperationException("Current garment invalid");
      var before=WardrobeCloneEntries(WardrobeOutfitEntries(m));var after=WardrobeCloneEntries(wardrobeBaselineEntries);
-     wardrobeChange=new WardrobeChange{Manager=m,Before=before,After=after,Original=prior,Candidate=wardrobeBaselinePiece,Selection=selected??new Entry{kind="stock",slot="top",parent=wardrobeBaselineParent,name="Starting garment"},PriorChoice=clothSessionChoice,OldVertices=n,ExpectedVertices=wardrobeBaselineVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12,ReturnToBaseline=true};
+     var beforeShape=MpCaptureStitchedCloth(MpFindRider()??throw new InvalidOperationException("Rider missing before restore"));WardrobeLogShape(beforeShape,"BEFORE_RESTORE");
+     wardrobeChange=new WardrobeChange{Manager=m,Before=before,After=after,Original=prior,Candidate=wardrobeBaselinePiece,Selection=selected??new Entry{kind="stock",slot="top",parent=wardrobeBaselineParent,name="Starting garment"},PriorChoice=clothSessionChoice,BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=n,ExpectedVertices=wardrobeBaselineVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12,ReturnToBaseline=true};
      m.bjy(after,true);message="Restoring starting garment...";
    }catch(Exception ex){L.LogWarning("WARDROBE_NATIVE_RETURN_FAIL "+ex.Message);if(wardrobeChange!=null)WardrobeRollback(wardrobeChange);else message=ex.Message;}
  }
  static void WardrobeRollback(WardrobeChange state){
-   state.Rollback=true;state.Frame=Time.frameCount;state.Deadline=Time.realtimeSinceStartup+12;
+   state.Rollback=true;state.Frame=Time.frameCount;state.SettleAt=Time.realtimeSinceStartup+.8f;state.Deadline=Time.realtimeSinceStartup+12;
    try{state.Manager.bjy(state.Before,true);message="Restoring previous garment...";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_BEGIN");}
    catch(Exception ex){wardrobeNativeFault=true;wardrobeChange=null;message="Native rollback failed. Close the isolated game.";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_FAIL "+ex);}
  }
@@ -207,13 +209,13 @@ public sealed partial class MenuPlugin {
    var state=wardrobeChange;
    if(state==null){
      if(wardrobeNativeManager!=null&&(lastScene!=3||wardrobeNativeManager!=LocalCloth())){
-       wardrobeNativeManager=null;wardrobeNativeChoice=null;wardrobeBaselineManager=null;wardrobeBaselineEntries=null;wardrobeBaselinePiece=null;wardrobeCommittedEntries=null;wardrobeBaselineArt=null;WardrobeInvalidateAppearance();
+       wardrobeNativeManager=null;wardrobeNativeChoice=null;wardrobeBaselineManager=null;wardrobeBaselineEntries=null;wardrobeBaselinePiece=null;wardrobeCommittedEntries=null;wardrobeBaselineArt=null;wardrobeBaselineShape=null;WardrobeInvalidateAppearance();
      }
      return;
    }
    try{
      if(lastScene!=3||state.Manager==null||state.Manager!=LocalCloth()){wardrobeChange=null;wardrobeNativeFault=true;message="Rider changed during garment rebuild. Close this isolated game.";L.LogWarning("WARDROBE_NATIVE_RIDER_CHANGED");return;}
-     if(Time.frameCount-state.Frame<3)return;
+     if(Time.frameCount-state.Frame<3||Time.realtimeSinceStartup<state.SettleAt)return;
      int n=WardrobeValidateCloth(state.Manager,state.Rollback?state.Original:state.Candidate);
      if(n==(state.Rollback?state.OldVertices:state.ExpectedVertices)){
        RestoreWardrobeArt(state.Manager,0,state.PantsArt);
@@ -221,6 +223,11 @@ public sealed partial class MenuPlugin {
        var hips=MpFindRider()??throw new InvalidOperationException("Rider missing during verification");
        var snapshot=MpCaptureStitchedCloth(hips);var top=snapshot.pieces.SingleOrDefault(x=>x.layer==1);
        if(top==null||top.vertices.Length!=n)throw new InvalidOperationException("Live geometry snapshot differs from candidate");
+       WardrobeLogShape(snapshot,state.Rollback?"ROLLBACK":"AFTER");
+       if(state.BeforeShape==null)throw new InvalidOperationException("Missing pre-rebuild cloth shape");
+       WardrobeAuditShape(state.BeforeShape,snapshot,0);
+       if(state.Rollback)WardrobeAuditShape(state.BeforeShape,snapshot,1);
+       else if(state.ReturnToBaseline&&wardrobeBaselineShape!=null)WardrobeAuditShape(wardrobeBaselineShape,snapshot,1);
        MpDecodeStitch(MpEncodeStitch(snapshot));
        wardrobeChange=null;
        if(state.Rollback){if(state.PriorChoice!=null)ApplyClothSkin(state.PriorChoice);message="Previous garment restored.";L.LogInfo("WARDROBE_NATIVE_ROLLBACK_OK");}
