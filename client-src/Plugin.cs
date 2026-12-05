@@ -110,7 +110,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   }else if(tab==4){MpRows();
   }else{
    AddStatus("Experimental live clothing models",WardrobeNativeEnabled()?"ON":"OFF",WardrobeToggleNative);
-   PotatoRows();
+   PotatoRows();PerfRows();
    PlacerRows();
    Add(mpPreviewEnabled?"HIDE / local rider preview":"PREVIEW / remote rider model",MpTogglePreview);
    Add("RELOAD  /  library and loadout",()=>{LoadCatalog();Refresh();});
@@ -148,8 +148,8 @@ public sealed partial class MenuPlugin : BasePlugin {
   if(failed)return;
   try{
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
-   ScaleMenu();UpdateGravityState();
-   StoreTick();SceneTick();PotatoTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();ParkWorldTick();RigidTick();WardrobeNativeTick();if(!WardrobeTransactionPending){ClothDiagnosticTick();CosmeticRestoreTick();}WardrobeTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
+   long perfStart=Stopwatch.GetTimestamp();ScaleMenu();UpdateGravityState();
+   StoreTick();SceneTick();PotatoTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();ParkWorldTick();long perfClothStart=Stopwatch.GetTimestamp();RigidTick();WardrobeNativeTick();if(!WardrobeTransactionPending){ClothDiagnosticTick();CosmeticRestoreTick();}WardrobeTick();long perfMpStart=Stopwatch.GetTimestamp();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}long perfEnd=Stopwatch.GetTimestamp();var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);PerfSample(perfStart,perfClothStart,perfMpStart,perfMpStart,perfEnd,pid==(uint)Environment.ProcessId);PerfPoll();
    if(pid!=(uint)Environment.ProcessId){GizmoEnd();Press(1);f3Drag=null;hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    bool f3Pressed=Press(0x72),f8Pressed=Press(0x77);
    if(f3Open&&lastScene!=3)F3Close();

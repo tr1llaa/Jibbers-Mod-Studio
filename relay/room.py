@@ -181,9 +181,9 @@ def validate_sport(raw):
             off+=count*2
     if off!=len(raw):raise ValueError('trailing sport data')
 class Room:
-    def __init__(self,digest=None,token=None,*,allow_anonymous=False,ticket_hashes=None):
+    def __init__(self,digest=None,token=None,*,allow_anonymous=False,ticket_hashes=None,performance_reports=None):
         if digest is not None and (not isinstance(digest,str) or not MAP_RE.fullmatch(digest)):raise ValueError('expected SHA256 map hash')
-        self.digest=digest;self.token=token or secrets.token_urlsafe(24);self.allow_anonymous=allow_anonymous;self.ticket_hashes=frozenset(ticket_hashes or ())
+        self.performance_reports=performance_reports;self.digest=digest;self.token=token or secrets.token_urlsafe(24);self.allow_anonymous=allow_anonymous;self.ticket_hashes=frozenset(ticket_hashes or ())
         self.players={};self.rooms={};self.metadata={};self.server=None;self.pending=0;self.asset_pending=0;self.asset_keys={};self.cloth={};self.asset_last={};self.asset_download_last={};self.objects={};self.object_revision={};self.object_capable=set();self.public_pending={};self.public_players={};self.sport={};self.sport_clients=set();self.sport_last={}
     async def start(self,host='127.0.0.1',port=0,tls=None):
         if host!='127.0.0.1' and host!='::1' and tls is None:raise ValueError('Non-loopback hosting requires TLS')
@@ -210,8 +210,13 @@ class Room:
             valid_token=isinstance(token,str) and token.isascii() and hmac.compare_digest(token,self.token)
             if self.ticket_hashes:
                 valid_token=isinstance(token,str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{43}',token)) and hashlib.sha256(token.encode('ascii')).hexdigest() in self.ticket_hashes
-            anonymous=self.allow_anonymous and token in (None,'') and hello.get('type') in ('join','sessions','cloth-put','cloth-get','sport-put','sport-get')
+            anonymous=self.allow_anonymous and token in (None,'') and hello.get('type') in ('join','sessions','cloth-put','cloth-get','sport-put','sport-get','performance-report')
             if hello.get('version')!=VERSION or not (valid_token or anonymous):raise ValueError('join rejected')
+            if hello.get('type')=='performance-report':
+                result='performance-report-unavailable'
+                if self.performance_reports is not None:
+                    result=await self.performance_reports.submit(ip,hello.get('report'))
+                await send(writer,{'type':result});return
             if hello.get('type') in ('cloth-put','cloth-get','sport-put','sport-get'):
                 await self.asset(hello,reader,writer);return
             if hello.get('type')=='sessions':
