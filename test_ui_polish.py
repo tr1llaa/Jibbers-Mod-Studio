@@ -25,6 +25,8 @@ def compact():
     for name in ('Overview','Mountains','Multiplayer','Settings'):
         app.layout.show(name,False);r.update()
         assert app.layout.pages[name].winfo_ismapped()
+        assert app.layout.status.winfo_ismapped() and app.layout.status.winfo_height()>15
+        assert app.layout.status.winfo_rooty()+app.layout.status.winfo_height()<=r.winfo_rooty()+r.winfo_height()
         shot(r,name+'-compact')
     app.layout.show('Mountains',False);app.query.set('zz_no_match');r.update()
     assert not app.selected_map() and app.layout.map_play.instate(['disabled'])
@@ -44,5 +46,9 @@ def rooms():
             yield c
             yield from widgets(c)
     b=next(x for x in widgets(w) if isinstance(x,ttk.Button) and x.cget('text')=='Technical details');b.invoke();r.update();assert b.cget('text')=='Hide details';shot(w,'support-expanded');b.invoke();assert b.cget('text')=='Technical details';w.destroy()
-    print('PASS compact pages, empty states, selection guards and support disclosure',flush=True);r.quit()
+    report['code']='JMS-PROFILE-01';report['title']='Restore starting loadout'
+    with patch.object(mod['diagnostics'],'format_report',return_value='Synthetic recovery report.'):
+        app.show_error(report)
+    w=next(c for c in r.winfo_children() if isinstance(c,tk.Toplevel));r.update();assert any(isinstance(x,ttk.Button) and x.cget('text')=='Restore starting loadout' for x in widgets(w));shot(w,'recovery');w.destroy()
+    print('PASS compact pages, empty states, selection guards, recovery and support disclosure',flush=True);r.quit()
 r.after(200,compact);r.mainloop();r.destroy();assert not errors,errors

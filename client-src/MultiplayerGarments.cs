@@ -8,12 +8,13 @@ public sealed partial class MenuPlugin {
  static readonly Queue<(string slot,int mid,string parent,string hash)> mpGarmentQueue=new();
  static readonly HashSet<string> mpGarmentRequested=new();
  static bool MpDigest(string x)=>x.Length==64&&x.All(c=>c is >= '0' and <= '9'||c is >= 'a' and <= 'f');
- static string MpLocalGarments(){
+ static string MpLocalGarments(){if(WardrobeTransactionPending)return mpGarments;
    if(Time.realtimeSinceStartup<mpGarmentNext)return mpGarments;
    mpGarmentNext=Time.realtimeSinceStartup+2;
    var rows=new List<string>();
    foreach(var slot in new[]{"top","pants"}){
-     if(!installed.TryGetValue(slot,out var record)||!record.TryGetProperty("cloth_parent",out var p)||!Guid.TryParse(p.GetString(),out var id))continue;
+     string? parentValue=slot=="top"&&wardrobeNativeChoice!=null?wardrobeNativeChoice.parent:installed.TryGetValue(slot,out var record)&&record.TryGetProperty("cloth_parent",out var p)?p.GetString():null;
+     if(!Guid.TryParse(parentValue,out var id))continue;
      var parent=id.ToString("D");
      var entry=entries.FirstOrDefault(e=>e.kind=="model"&&e.slot==slot&&e.compatibility=="cloth-model"&&e.id>0&&string.Equals(e.parent,parent,StringComparison.OrdinalIgnoreCase));
      if(entry==null||!File.Exists(entry.geometry)||new FileInfo(entry.geometry).Length>1024*1024)continue;

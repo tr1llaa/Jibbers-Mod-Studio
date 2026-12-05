@@ -1,10 +1,10 @@
-﻿using UnityEngine;
+using UnityEngine;
 using System.Text.Json;
 public sealed partial class MenuPlugin {
  sealed class ModelFit {
    public float x{get;set;} public float y{get;set;} public float z{get;set;}
    public float pitch{get;set;} public float yaw{get;set;} public float roll{get;set;}
-   public float scale{get;set;}=1;public int version{get;set;}
+   public float scale{get;set;}=1;public int version{get;set;} public bool reverseFacing{get;set;}
  }
  static Dictionary<string,ModelFit>? modelFits,defaultModelFits;
  static string FitFile=>Path.Combine(Root,"model-fit.json");
@@ -22,7 +22,7 @@ public sealed partial class MenuPlugin {
      modelFits[r.fitIdentity]=old;modelFits.Remove(r.entry.parent);return old;
    }
    if(defaultModelFits.TryGetValue(r.fitIdentity,out var shipped)&&shipped!=null){
-     modelFits[r.fitIdentity]=new ModelFit{x=shipped.x,y=shipped.y,z=shipped.z,pitch=shipped.pitch,yaw=shipped.yaw,roll=shipped.roll,scale=shipped.scale,version=shipped.version};
+     modelFits[r.fitIdentity]=new ModelFit{x=shipped.x,y=shipped.y,z=shipped.z,pitch=shipped.pitch,yaw=shipped.yaw,roll=shipped.roll,scale=shipped.scale,version=shipped.version,reverseFacing=shipped.reverseFacing};
      return modelFits[r.fitIdentity];
    }
    return modelFits[r.fitIdentity]=new ModelFit{version=2};
@@ -32,8 +32,12 @@ public sealed partial class MenuPlugin {
    var f=GetRigidFit(r);var t=r.root.transform;
    var legacy=f.version==0;
    t.localPosition=(legacy?Vector3.zero:r.autoPosition)+new Vector3(SafeFit(f.x,-.15f,.15f),SafeFit(f.y,-.15f,.15f),SafeFit(f.z,-.15f,.15f));
-   t.localRotation=(legacy?Quaternion.Euler(0,180,0):r.autoRotation)*Quaternion.Euler(SafeFit(f.pitch,-45,45),SafeFit(f.yaw,-45,45),SafeFit(f.roll,-45,45));
+   t.localRotation=(legacy?Quaternion.Euler(0,180,0):r.autoRotation)*Quaternion.Euler(SafeFit(f.pitch,-180,180),SafeFit(f.yaw,-180,180),SafeFit(f.roll,-180,180));
    t.localScale=Vector3.one*SafeFit(f.scale,.75f,1.25f,1);
+   if(r.entry.slot=="poles"&&r.poleAxisVerified&&f.reverseFacing){
+     var axis=r.poleAxis;var pivot=r.polePivot;
+     var delta=Quaternion.AngleAxis(180,axis);t.localPosition=pivot+delta*(t.localPosition-pivot);t.localRotation=delta*t.localRotation;
+   }
  }
  static void SaveRigidFits(){
    try{
@@ -41,20 +45,21 @@ public sealed partial class MenuPlugin {
      File.WriteAllText(tmp,JsonSerializer.Serialize(modelFits));File.Move(tmp,path,true);
    }catch(Exception ex){message="Fit applied, but save failed: "+ex.Message;}
  }
- static void BuildRigidFitRows(string slot){
+ static void BuildRigidFitRows(string slot){gizmoSlot=slot;
    if(!rigidActive.TryGetValue(slot,out var r)||r.root==null){AddStatus("Equip a model before adjusting fit","",()=>{fittingModel=false;});return;}
    var f=GetRigidFit(r);
    void Change(Action change){change();ApplyRigidFit(r);if(hybridDrag>=0)uiFitDirty=true;else SaveRigidFits();message="Fit updated for "+r.entry.name+" (shared by its variants).";}
    void Axis(string name,Func<float> get,Action<float> set,float step,float min,float max,string format){
      HybridAddSlider(name,min,max,name=="Scale"?1:0,get,v=>Change(()=>set(v)));
    }
+   if(r.entry.slot=="poles"&&r.poleAxisVerified)AddStatus("Flip pole around forearm",f.reverseFacing?"REVERSED":"AUTHORED",()=>Change(()=>f.reverseFacing=!f.reverseFacing));
    Axis("Sideways",()=>f.x,v=>f.x=v,.0025f,-.15f,.15f,"0.0000 m");
    Axis("Height",()=>f.y,v=>f.y=v,.0025f,-.15f,.15f,"0.0000 m");
    Axis("Depth",()=>f.z,v=>f.z=v,.0025f,-.15f,.15f,"0.0000 m");
-   Axis("Pitch",()=>f.pitch,v=>f.pitch=v,1,-45,45,"0 deg");
-   Axis("Yaw",()=>f.yaw,v=>f.yaw=v,1,-45,45,"0 deg");
-   Axis("Roll",()=>f.roll,v=>f.roll=v,1,-45,45,"0 deg");
+   Axis("Pitch",()=>f.pitch,v=>f.pitch=v,1,-180,180,"0 deg");
+   Axis("Yaw",()=>f.yaw,v=>f.yaw=v,1,-180,180,"0 deg");
+   Axis("Roll",()=>f.roll,v=>f.roll=v,1,-180,180,"0 deg");
    Axis("Scale",()=>f.scale,v=>f.scale=v,.01f,.75f,1.25f,"0.00x");
-   AddStatus("Reset to automatic fit","RESET",()=>Change(()=>{f.x=f.y=f.z=f.pitch=f.yaw=f.roll=0;f.scale=1;f.version=2;}));
+   AddStatus("Reset to automatic fit","RESET",()=>Change(()=>{f.x=f.y=f.z=f.pitch=f.yaw=f.roll=0;f.scale=1;f.version=3;f.reverseFacing=r.entry.parent=="7a3d412f-6a33-4bd6-ba10-6e61fa26ffa3";}));
  }
 }

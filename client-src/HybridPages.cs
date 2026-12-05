@@ -4,6 +4,7 @@ public sealed partial class MenuPlugin {
  static GameObject? uiMpRoot,uiMapRoot,uiGearRoot;
  static Text? uiMpState,uiMpName,uiMpCount,uiMpJoin,uiMpMap,uiMpNames,uiMpEmpty;
  static Image? uiMpJoinBg,uiMpCurrentTab,uiMpBrowserTab;
+ static readonly Image[] uiMpFocus=new Image[5];
  static RawImage? uiMpArt,uiHeroArt;
  static bool uiMpTools;
  static readonly Image[] uiMapCards=new Image[9],uiGearCards=new Image[9];
@@ -13,24 +14,25 @@ public sealed partial class MenuPlugin {
  static bool UiMpDashboard=>tab==4&&!mpBrowsingSessions&&!uiMpTools;
  static bool UiMapGrid=>tab==1;
  static bool UiGearGrid=>tab==0&&!fittingModel||tab==3;
+ static Image UiFocusButton(Transform parent,string text,float x,float y,float w,float h){var b=Box(parent,text,x,y,w,h,card);Label(b.transform,"Title",text,8,0,w-16,h,16,white,TextAnchor.MiddleCenter);return b;}
  static void UiCreatePages(){
   uiMpRoot=new GameObject("Multiplayer dashboard");uiMpRoot.transform.SetParent(panel!.transform,false);var t=uiMpRoot.transform;
   uiMpCurrentTab=Box(t,"Current session",22,98,184,38,accent);Label(uiMpCurrentTab.transform,"Title","Current session",0,0,184,38,16,white,TextAnchor.MiddleCenter);
-  uiMpBrowserTab=Box(t,"Server browser",214,98,184,38,card);Label(uiMpBrowserTab.transform,"Title","Server browser",0,0,184,38,16,white,TextAnchor.MiddleCenter);
-  UiButton(t,"Advanced","Advanced",798,98,180,38);
+  uiMpBrowserTab=Box(t,"Server browser",214,98,184,38,card);uiMpFocus[0]=uiMpBrowserTab;Label(uiMpBrowserTab.transform,"Title","Server browser",0,0,184,38,16,white,TextAnchor.MiddleCenter);
+
   var hero=Box(t,"Session card",22,150,610,218,uiPanel);
   uiMpArt=UiPicture(hero.transform,"Mountain art",0,0,610,218);Box(hero.transform,"Session tint",0,0,610,218,new Color(.035f,.055f,.09f,.72f));
   Label(hero.transform,"Eyebrow","CURRENT MOUNTAIN",18,14,570,24,13,uiSoft);
   uiMpMap=UiTitle(hero.transform,"Map","",18,46,570,55,35);
   uiMpState=Label(hero.transform,"Connection","",20,101,560,29,18,white);
-  uiMpJoinBg=Box(hero.transform,"Join",20,158,264,42,accent);uiMpJoin=Label(uiMpJoinBg.transform,"Title","Join current map",0,0,264,42,17,white,TextAnchor.MiddleCenter);
+  uiMpJoinBg=Box(hero.transform,"Join",20,158,264,42,accent);uiMpFocus[1]=uiMpJoinBg;uiMpJoin=Label(uiMpJoinBg.transform,"Title","Join current map",0,0,264,42,17,white,TextAnchor.MiddleCenter);
   Label(hero.transform,"Info","Select Server browser to find other mountains.",294,158,296,42,14,muted);
   var profile=Box(t,"Player profile",644,150,334,218,uiPanel);UiIcon(profile.transform,"users",18,16,30,uiSoft);UiTitle(profile.transform,"Title","Your profile",61,14,256,32,19);
   Label(profile.transform,"Name label","DISPLAY NAME",18,61,292,20,12,muted);
-  uiMpName=UiTitle(profile.transform,"Name","",18,84,292,34,23);UiButton(profile.transform,"Edit name","Edit name",18,158,298,42);
+  uiMpName=UiTitle(profile.transform,"Name","",18,84,292,34,23);uiMpFocus[2]=UiFocusButton(profile.transform,"Edit name",18,158,298,42);
   var players=Box(t,"Players",22,380,610,250,uiPanel);UiIcon(players.transform,"users",18,14,25,uiSoft);UiTitle(players.transform,"Heading","Riders in your session",56,10,530,38,20);
-  uiMpCount=UiTitle(players.transform,"Count","",20,55,560,66,42);uiMpEmpty=Label(players.transform,"Summary","",20,125,560,65,17,muted);UiButton(players.transform,"Player list","View riders / teleport",18,196,574,38);
-  var opts=Box(t,"Preferences",644,380,334,250,uiPanel);UiTitle(opts.transform,"Heading","Session preferences",18,10,298,40,20);uiMpNames=Label(opts.transform,"Nameplates","",18,66,298,34,17,white);UiButton(opts.transform,"Toggle names","Toggle nameplates",18,105,298,38);Label(opts.transform,"Info","Public map-based sessions.\nCustom maps may require a restart.",18,157,298,66,15,muted);
+  uiMpCount=UiTitle(players.transform,"Count","",20,55,560,66,42);uiMpEmpty=Label(players.transform,"Summary","",20,125,560,65,17,muted);uiMpFocus[3]=UiFocusButton(players.transform,"View riders / teleport",18,196,574,38);
+  var opts=Box(t,"Preferences",644,380,334,250,uiPanel);UiTitle(opts.transform,"Heading","Session preferences",18,10,298,40,20);uiMpNames=Label(opts.transform,"Nameplates","",18,66,298,34,17,white);uiMpFocus[4]=UiFocusButton(opts.transform,"Toggle nameplates",18,105,298,38);Label(opts.transform,"Info","Public map-based sessions.\nCustom maps may require a restart.",18,157,298,66,15,muted);
   uiMapRoot=new GameObject("Map gallery");uiMapRoot.transform.SetParent(panel.transform,false);
   uiGearRoot=new GameObject("Gear gallery");uiGearRoot.transform.SetParent(panel.transform,false);
   for(int i=0;i<9;i++){
@@ -51,7 +53,7 @@ public sealed partial class MenuPlugin {
   bool mp=UiMpDashboard,map=UiMapGrid,gear=UiGearGrid;uiMpRoot!.SetActive(mp);uiMapRoot!.SetActive(map);uiGearRoot!.SetActive(gear);
   if(mp){string st;int count;lock(mpLock){st=mpStatus;count=mpPeers.Length;}bool active=mpTask!=null&&!mpTask.IsCompleted;
    uiMpMap!.text=currentMap;UiSetPicture(uiMpArt!,UiMapArt(currentMap));uiMpState!.text=st;uiMpState.color=st=="Connected"?green:white;uiMpJoin!.text=active?"Leave session":"Join current map";uiMpJoinBg!.color=active?card:accent;
-   uiMpName!.text=mpEditingName?mpNameDraft+"_":MpPlayerName();uiMpCount!.text=count.ToString();uiMpEmpty!.text=count==0?"No other riders currently visible.":"Other riders are connected to this mountain.";uiMpNames!.text="Nameplates   "+(mpShowNames?"ON":"OFF");UiHideRows(true);
+   uiMpName!.text=mpEditingName?mpNameDraft+"_":MpPlayerName();uiMpCount!.text=count.ToString();uiMpEmpty!.text=count==0?"No other riders currently visible.":"Other riders are connected to this mountain.";uiMpNames!.text="Nameplates   "+(mpShowNames?"ON":"OFF");for(int i=0;i<5;i++)uiMpFocus[i].color=i==index?accent:i==1&&!active?new Color(.34f,.22f,.64f,1):card;UiHideRows(true);
   }
   if(map||gear){UiHideRows(false);scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);
    for(int i=0;i<9;i++){int k=scroll+i;var b=map?uiMapCards[i]:uiGearCards[i];b.gameObject.SetActive(k<labels.Count);if(k>=labels.Count)continue;
@@ -70,13 +72,13 @@ public sealed partial class MenuPlugin {
  }
  static bool UiPageClick(float x,float y){
   if(UiMpDashboard){
-   if(x>=214&&x<398&&y>=98&&y<136){MpBrowseSessions();Refresh();return true;}
-   if(x>=798&&x<978&&y>=98&&y<136){uiMpTools=true;index=scroll=0;Refresh();return true;}
-   if(y>=308&&y<350&&x>=42&&x<306){if(mpTask!=null&&!mpTask.IsCompleted)MpLeave();else MpJoin();Refresh();return true;}
+   if(x>=214&&x<398&&y>=98&&y<136){index=0;InvokeRow();return true;}
 
-   if(y>=308&&y<350&&x>=662&&x<960){MpEditName();Refresh();return true;}
-   if(y>=576&&y<614&&x>=40&&x<614){uiMpTools=true;index=scroll=0;Refresh();return true;}
-   if(y>=485&&y<523&&x>=662&&x<960){mpShowNames=!mpShowNames;Refresh();return true;}
+   if(y>=308&&y<350&&x>=42&&x<306){index=1;InvokeRow();return true;}
+
+   if(y>=308&&y<350&&x>=662&&x<960){index=2;InvokeRow();return true;}
+   if(y>=576&&y<614&&x>=40&&x<614){index=3;InvokeRow();return true;}
+   if(y>=485&&y<523&&x>=662&&x<960){index=4;InvokeRow();return true;}
    return x>=22&&x<978&&y>=98&&y<650;
   }
 

@@ -33,7 +33,7 @@ def classify(exc,stage='Launcher'):
     if 'map version' in low or 'map mismatch' in low:
         return 'JMS-MAP-02','Map version does not match','Refresh sessions and select the session again. Both riders must use the same map version.'
     if 'profile recovery' in low or 'earlier change was interrupted' in low:
-        return 'JMS-PROFILE-01','An earlier profile change was interrupted','Keep your profile intact. Export diagnostics for support before attempting recovery.'
+        return 'JMS-PROFILE-01','An earlier profile change was interrupted','Close Jibbers. Export diagnostics, then choose Restore starting loadout in this dialog or Settings. Keep your profile and backups intact.'
     if 'exited at startup' in low or 'data path was not confirmed' in low:
         return 'JMS-GAME-01','Game failed to start normally','Verify the Steam Demo files, then try the default map in solo mode. Export diagnostics if it still fails.'
     if 'jibbers not detected' in low or 'steam folder' in low:

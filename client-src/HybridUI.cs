@@ -8,6 +8,7 @@ public sealed partial class MenuPlugin {
  static readonly Image[] hybridNav=new Image[9],hybridGroupBg=new Image[5],hybridTrack=new Image[9],hybridFill=new Image[9],hybridKnob=new Image[9],hybridReset=new Image[9];
  static readonly Text[] hybridValue=new Text[9];
  static Text? hybridHero,hybridSession,hybridSection;
+ static readonly Image[] homeAction=new Image[7];
  static int hybridGroup,hybridDrag=-1;static bool uiSkyDirty,uiFitDirty;static float hybridLastWrite=float.NaN,hybridWriteTime;
  static readonly string[] hybridGroups={"General","Native tuning","Equipment","Movement","Advanced"};
  sealed class HybridSlider {public float Min,Max,Default;public Func<float> Read=null!;public Action<float> Write=null!;public bool Enabled=true;}
@@ -35,11 +36,11 @@ public sealed partial class MenuPlugin {
   Label(h,"Actions title","Quick actions",22,365,900,36,24,white);
   string[] titles={"Join a session","Change map","Customise rider","Tune physics"};
   string[] glyphs={"◎","△","◇","≡"};
-  for(int i=0;i<4;i++){var b=Box(h,"Quick action",22+i*241,410,230,125,card);UiIcon(b.transform,new[]{"users","mountain","shirt","sliders"}[i],96,17,38,uiSoft);Label(b.transform,"Action",titles[i],0,69,230,40,19,white,TextAnchor.MiddleCenter);}
+  for(int i=0;i<4;i++){var b=Box(h,"Quick action",22+i*241,410,230,125,card);homeAction[i]=b;UiIcon(b.transform,new[]{"users","mountain","shirt","sliders"}[i],96,17,38,uiSoft);Label(b.transform,"Action",titles[i],0,69,230,40,19,white,TextAnchor.MiddleCenter);}
   hybridSection=Label(panel!.transform,"Section context","",22,98,956,40,17,muted);HybridCreateWorld();UiCreatePages();StudioCreate();StudioActionCreate();
   Label(h,"Other title","Explore more",22,550,900,32,22,white);
   string[] more={"World & skyboxes","Object editor","Community content"};
-  for(int i=0;i<3;i++){var b=Box(h,"More action",22+i*321,594,310,51,card);Label(b.transform,"Title",more[i],0,0,310,51,17,white,TextAnchor.MiddleCenter);}
+  for(int i=0;i<3;i++){var b=Box(h,"More action",22+i*321,594,310,51,card);homeAction[4+i]=b;Label(b.transform,"Title",more[i],0,0,310,51,17,white,TextAnchor.MiddleCenter);}
  }
  static void HybridHomeRows(){Add("Join a session",()=>Tab(4));Add("Change map",()=>Tab(1));Add("Customise rider",()=>Tab(0));Add("Tune physics",()=>Tab(2));Add("World & skyboxes",()=>Tab(7));Add("Object editor",()=>Tab(8));Add("Community content",()=>Tab(3));}
  static void HybridAddSlider(string name,float min,float max,float def,Func<float> read,Action<float> write,bool enabled=true){
@@ -64,7 +65,7 @@ public sealed partial class MenuPlugin {
  }
  static void HybridPaint(){
   bool home=tab==6;
-  if(home){hybridHero!.text=currentMap;UiSetPicture(uiHeroArt!,UiMapArt(currentMap));lock(mpLock)hybridSession!.text=mpStatus+"  •  "+mpPeers.Length+" other riders  •  "+entries.Count+" library items";scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);}
+  if(home){for(int i=0;i<7;i++)homeAction[i].color=i==index?new Color(.24f,.20f,.39f,1):card;hybridHero!.text=currentMap;UiSetPicture(uiHeroArt!,UiMapArt(currentMap));lock(mpLock)hybridSession!.text=mpStatus+"  •  "+mpPeers.Length+" other riders  •  "+entries.Count+" library items";scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);}
   prevButton!.gameObject.SetActive(!home&&MaxScroll>0);nextButton!.gameObject.SetActive(!home&&MaxScroll>0);pageLabel!.gameObject.SetActive(!home&&MaxScroll>0);
   for(int i=0;i<9;i++){int k=scroll+i;bool show=!home&&(tab==2||tab==7||tab==0&&fittingModel)&&hybridSliders.TryGetValue(k,out var sl);if(home)rowbg[i].gameObject.SetActive(false);
    hybridTrack[i].gameObject.SetActive(show);hybridFill[i].gameObject.SetActive(show);hybridKnob[i].gameObject.SetActive(show);hybridValue[i].transform.parent.gameObject.SetActive(show);hybridReset[i].gameObject.SetActive(show);

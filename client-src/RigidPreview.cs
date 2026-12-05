@@ -22,9 +22,17 @@ public sealed partial class MenuPlugin {
    public Entry entry=null!;public GameObject root=null!; public Transform attach=null!;
    public List<Mesh> meshes=new(); public List<Material> mats=new(); public List<Texture2D> textures=new();
    public List<Renderer> hidden=new();
-   public Vector3 autoPosition;public Quaternion autoRotation=Quaternion.identity;public string fitIdentity="";
+   public int vertexCount,indexCount;public Vector3 autoPosition;public Quaternion autoRotation=Quaternion.identity;public string fitIdentity="";public Vector3 poleAxis=Vector3.up,polePivot=Vector3.zero;public bool poleAxisVerified;
  }
+ const int RigidCacheLimit=32*1024*1024, RigidVertexLimit=220000, RigidIndexLimit=540000;
+ const int RigidRiderVertexLimit=280000, RigidRiderIndexLimit=720000;
  static readonly Dictionary<string,RigidInstance> rigidActive=new();
+ static void CheckRigidRiderBudget(RigidData data,IEnumerable<RigidInstance> existing){
+   long vertices=data.parts.Sum(x=>(long)x.positions.Length),indices=data.parts.Sum(x=>(long)x.indices.Length);
+   if(vertices>RigidVertexLimit||indices>RigidIndexLimit)throw new InvalidDataException("Model exceeds mesh budget");
+   foreach(var item in existing){vertices+=item.vertexCount;indices+=item.indexCount;}
+   if(vertices>RigidRiderVertexLimit||indices>RigidRiderIndexLimit)throw new InvalidDataException("Combined outfit exceeds geometry budget; remove another model first");
+ }
  static Vector3 RigidVec(float[] v,float limit){
    if(v.Length!=3||v.Any(x=>!float.IsFinite(x)||Math.Abs(x)>limit))throw new InvalidDataException("Invalid vector");
    return new(v[0],v[1],v[2]);
@@ -36,7 +44,9 @@ public sealed partial class MenuPlugin {
    foreach(var x in r.mats)if(x!=null)Object.Destroy(x);
    foreach(var x in r.textures)if(x!=null)Object.Destroy(x);
  }
- static void RigidReset(string slot){if(rigidActive.Remove(slot,out var r)){RigidDispose(r);mpRigRescan=0;mpRigidCaptureAt=0;L.LogInfo("RIGID_RESET "+slot);}}
+ static string RigidKey(Entry e)=>e.slot=="accessory"&&Guid.TryParse(e.parent,out var id)?"accessory:"+id.ToString("D"):e.slot;
+ static void RigidReset(string slot){if(slot=="accessory"){foreach(var key in rigidActive.Keys.Where(k=>k=="accessory"||k.StartsWith("accessory:",StringComparison.Ordinal)).ToArray())RigidResetOne(key);return;}RigidResetOne(slot);}
+ static void RigidResetOne(string slot){if(rigidActive.Remove(slot,out var r)){RigidDispose(r);mpRigRescan=0;mpRigidCaptureAt=0;L.LogInfo("RIGID_RESET "+slot);}}
  static void RigidTick(){
    foreach(var pair in rigidActive.ToArray())
      if(lastScene!=3||pair.Value.root==null||pair.Value.attach==null||!pair.Value.attach.gameObject.activeInHierarchy||mpTask!=null&&!mpTask.IsCompleted&&!mpRigidCapable&&mpStatus=="Connected")RigidReset(pair.Key);
@@ -52,7 +62,7 @@ public sealed partial class MenuPlugin {
        var info=new FileInfo(e.path);if(!info.Exists||info.Length>32*1024*1024)throw new InvalidDataException("Skin unavailable");
        var tex=new Texture2D(2,2,TextureFormat.RGBA32,true);candidate.textures.Add(tex);
        if(!ImageConversion.LoadImage(tex,new Il2CppStructArray<byte>(File.ReadAllBytes(e.path)),false)||tex.width>4096||tex.height>4096)throw new InvalidDataException("Invalid skin");
-       material.SetTexture("_BaseMap",tex);
+       tex.wrapMode=TextureWrapMode.Repeat;tex.filterMode=FilterMode.Trilinear;material.SetTexture("_BaseMap",tex);
      }
      // Author setup is a parent transform, not component-wise addition of Euler angles.
      Transform partParent=candidate.root.transform;
@@ -63,7 +73,7 @@ public sealed partial class MenuPlugin {
      int count=0,indexCount=0;
      foreach(var part in data.parts){
        count+=part.positions.Length;indexCount+=part.indices.Length;
-       if(count>60000||indexCount>360000||part.positions.Length==0||part.uv.Length!=part.positions.Length||part.indices.Length==0||part.indices.Length%3!=0||part.indices.Any(x=>x<0||x>=part.positions.Length))throw new InvalidDataException("Invalid mesh budget");
+       if(count>RigidVertexLimit||indexCount>RigidIndexLimit||part.positions.Length==0||part.uv.Length!=part.positions.Length||part.indices.Length==0||part.indices.Length%3!=0||part.indices.Any(x=>x<0||x>=part.positions.Length))throw new InvalidDataException("Invalid mesh budget");
        var mesh=new Mesh();candidate.meshes.Add(mesh);mesh.name="Rigid "+e.name;mesh.indexFormat=IndexFormat.UInt32;
        var vertices=new Il2CppStructArray<Vector3>(part.positions.Length);var uvs=new Il2CppStructArray<Vector2>(part.positions.Length);
        for(int i=0;i<part.positions.Length;i++){vertices[i]=RigidVec(part.positions[i],10000);var uv=part.uv[i];if(uv.Length!=2||uv.Any(x=>!float.IsFinite(x)||Math.Abs(x)>10000))throw new InvalidDataException("Invalid UV");uvs[i]=new(uv[0],uv[1]);}
@@ -74,7 +84,22 @@ public sealed partial class MenuPlugin {
        go.transform.localPosition=RigidVec(part.position,8);go.transform.localRotation=Quaternion.Euler(RigidVec(part.rotation,7200));go.transform.localScale=RigidVec(part.scale,20);
        go.AddComponent<MeshFilter>().sharedMesh=mesh;go.AddComponent<MeshRenderer>().sharedMaterial=material;
      }
-     return count;
+     candidate.vertexCount=count;candidate.indexCount=indexCount;return count;
+ }
+ static bool RigidAttachmentAllowed(string slot,string attach)=>slot switch{"helmet" or "goggles"=>attach=="head","accessory"=>attach is "head" or "chest" or "left hand" or "right hand" or "left forearm" or "right forearm" or "left shoulder" or "right shoulder","poles"=>attach is "left hand" or "right hand" or "left forearm" or "right forearm","bindings"=>attach is "left binding" or "right binding",_=>false};
+ static Transform? FindRigidAnchor(string attach,out GearSpawner? spawner){
+   spawner=null;
+   var hips=MpFindRider();var rider=hips==null?null:hips.GetComponentInParent<RagdollController>();
+   if(rider==null)return null;
+   foreach(var sp in rider.GetComponentsInChildren<GearSpawner>(false)){
+     if(sp==null||sp.attachPoints==null)continue;
+     foreach(var point in sp.attachPoints){
+       if(point!=null&&string.Equals(point.name,attach,StringComparison.OrdinalIgnoreCase)&&point.transform!=null&&point.transform.IsChildOf(rider.transform)){
+         spawner=sp;return point.transform;
+       }
+     }
+   }
+   return null;
  }
  static void ApplyRigid(Entry e){
    if(lastScene!=3||mpTask!=null&&!mpTask.IsCompleted&&!mpRigidCapable){message="This relay does not support custom model sync.";return;}
@@ -84,24 +109,23 @@ public sealed partial class MenuPlugin {
        .OrderByDescending(x=>x.path.Length>0).ThenByDescending(x=>x.name=="Default").FirstOrDefault();
      if(variant!=null)e=variant;
    }
-   if(rigidActive.TryGetValue(e.slot,out var current)&&current.root!=null&&current.entry.geometry==e.geometry&&current.entry.name==e.name&&current.entry.path==e.path){message=e.name+" is already active.";return;}
+   string key=RigidKey(e);if(rigidActive.TryGetValue(key,out var current)&&current.root!=null&&current.entry.geometry==e.geometry&&current.entry.name==e.name&&current.entry.path==e.path){message=e.name+" is already active.";return;}
    try{
      string path=Path.GetFullPath(e.geometry),cache=Path.GetFullPath(Path.Combine(Root,"rigid-models"))+Path.DirectorySeparatorChar;
-     if(!path.StartsWith(cache,StringComparison.OrdinalIgnoreCase)||!File.Exists(path)||new FileInfo(path).Length>12*1024*1024)throw new InvalidDataException("Model preview unavailable");
+     if(!path.StartsWith(cache,StringComparison.OrdinalIgnoreCase)||!File.Exists(path)||new FileInfo(path).Length>RigidCacheLimit)throw new InvalidDataException("Model preview unavailable");
      var bytes=File.ReadAllBytes(path);
      var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)).ToLowerInvariant();
      if(!Path.GetFileNameWithoutExtension(path).EndsWith("-"+digest,StringComparison.Ordinal))throw new InvalidDataException("Model checksum mismatch");
      var data=JsonSerializer.Deserialize<RigidData>(bytes)??throw new InvalidDataException("Empty model");
-     if(data.slot!=e.slot||data.attach!="head"||!string.Equals(data.id,e.parent,StringComparison.OrdinalIgnoreCase)||data.parts.Length<1||data.parts.Length>8)throw new InvalidDataException("Wrong model identity");
+     if(data.slot!=e.slot||!RigidAttachmentAllowed(data.slot,data.attach)||!string.Equals(data.id,e.parent,StringComparison.OrdinalIgnoreCase)||data.parts.Length<1||data.parts.Length>8)throw new InvalidDataException("Wrong model identity");
+     if(e.slot=="accessory"&&!rigidActive.ContainsKey(key)&&rigidActive.Values.Count(x=>x.entry.slot=="accessory")>=6)throw new InvalidOperationException("Maximum six simultaneous accessories");
+     if(mpTask!=null&&!mpTask.IsCompleted&&(e.slot is "poles" or "bindings"||e.slot=="accessory"&&rigidActive.Values.Any(x=>x.entry.slot=="accessory"&&RigidKey(x.entry)!=key)))throw new InvalidOperationException("Expanded gear is local-only until multiplayer sync is updated");
+     CheckRigidRiderBudget(data,rigidActive.Where(x=>x.Key!=key).Select(x=>x.Value));
      var hips=MpFindRider();var rider=hips==null?null:hips.GetComponentInParent<RagdollController>();
      if(rider==null)throw new InvalidOperationException("No local rider");
-     GearSpawner? spawner=null;Transform? anchor=null;
-     foreach(var sp in rider.GetComponentsInChildren<GearSpawner>(false)){
-       if(sp==null||sp.attachPoints==null)continue;
-       foreach(var point in sp.attachPoints){if(point!=null&&point.name=="head"&&point.transform!=null&&point.transform.IsChildOf(rider.transform)){spawner=sp;anchor=point.transform;break;}}
-       if(anchor!=null)break;
-     }
-     if(anchor==null||spawner==null)throw new InvalidOperationException("Local head attachment not found");
+     var anchor=FindRigidAnchor(data.attach,out var spawner);
+     if(anchor==null||spawner==null)throw new InvalidOperationException("Native "+data.attach+" attachment not found");
+     if(mpTask!=null&&!mpTask.IsCompleted&&!anchor.name.StartsWith("QuickRigCharacter_",StringComparison.Ordinal))throw new InvalidOperationException("Attachment is not a synchronized rider joint");
      // Only replace an explicitly identified stock slot; never disable body or unrelated renderers.
      var stock=new List<Renderer>();string native=e.slot=="helmet"?"hat":e.slot=="goggles"?"glasses":"";
      if(native.Length>0){
@@ -129,11 +153,17 @@ public sealed partial class MenuPlugin {
      candidate.fitIdentity=data.id+"-"+digest;
      int count=BuildRigidParts(candidate,data,e);
      // Compare authored geometry to the native stock attachment, without changing its dimensions.
+     if(e.slot=="poles"&&data.attach.EndsWith("forearm",StringComparison.Ordinal)){
+       var hand=FindRigidAnchor(data.attach.Replace("forearm","hand"),out _);
+       if(hand!=null){var local=anchor.InverseTransformPoint(hand.position);if(local.sqrMagnitude>.0001f){candidate.poleAxisVerified=true;candidate.poleAxis=local.normalized;candidate.polePivot=local;L.LogInfo($"RIGID_POLE_AXIS {data.attach} hand={local} axis={candidate.poleAxis}");}}
+     }
      InitializeRigidFit(candidate,stock);
+     // User reported this exact authored shovel is facing behind the rider. Reverse around the forearm/hand axis, not the body origin.
+     if(data.id=="7a3d412f-6a33-4bd6-ba10-6e61fa26ffa3"&&candidate.poleAxisVerified&&GetRigidFit(candidate).version<3){var fit=GetRigidFit(candidate);fit.reverseFacing=true;fit.version=3;ApplyRigidFit(candidate);SaveRigidFits();L.LogInfo("RIGID_SHOVEL_FACING_CORRECTION");}
      // Commit only after the new mesh and material have been built successfully.
-     RigidReset(e.slot);
+     RigidResetOne(key);
      foreach(var r in stock.Distinct())if(r!=null&&r.enabled){candidate.hidden.Add(r);r.enabled=false;}
-     candidate.root.SetActive(true);rigidActive[e.slot]=candidate;candidate=null;mpRigRescan=0;mpRigidCaptureAt=0;
+     candidate.root.SetActive(true);rigidActive[key]=candidate;candidate=null;mpRigRescan=0;mpRigidCaptureAt=0;
      message=e.name+" equipped (local model preview).";L.LogInfo($"RIGID_APPLIED {e.slot} {data.id} verts={count} anchor={anchor.name}");SaveCosmetic(e);
    }catch(Exception ex){if(candidate!=null)RigidDispose(candidate);message="Model preview failed: "+ex.Message;L.LogWarning("RIGID_FAILED "+ex.Message);}
  }

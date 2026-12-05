@@ -19,10 +19,10 @@ public sealed partial class MenuPlugin {
  static string MpCaptureRigid(){
    if(Time.realtimeSinceStartup<mpRigidCaptureAt)return mpRigidLocal;
    mpRigidCaptureAt=Time.realtimeSinceStartup+1;
-   using var stream=new MemoryStream();using var w=new BinaryWriter(stream);
+   using var stream=new MemoryStream();using var w=new BinaryWriter(stream);var sentSlots=new HashSet<int>();
    foreach(var pair in rigidActive.OrderBy(x=>x.Key)){
      var r=pair.Value;var e=r.entry;int slot=Array.IndexOf(mpRigidSlots,e.slot);
-     if(slot<0||r.root==null||r.attach==null||r.attach.name!="QuickRigCharacter_Head"||!Guid.TryParse(e.parent,out var parent)||e.id<=0)continue;
+     if(slot<0||r.root==null||r.attach==null||!r.attach.name.StartsWith("QuickRigCharacter_",StringComparison.Ordinal)||!Guid.TryParse(e.parent,out var parent)||e.id<=0)continue;
      var model=entries.FirstOrDefault(x=>x.kind=="model"&&x.geometry==e.geometry&&x.parent==e.parent&&x.id>0);
      if(model==null)continue;
      string hash=Path.GetFileNameWithoutExtension(e.geometry).Split('-').Last();
@@ -37,7 +37,7 @@ public sealed partial class MenuPlugin {
          }tex=Convert.FromHexString(cached.hash);}
        ColorUtility.TryParseHtmlString(e.color,out var tint);Color32 c=tint;
        byte Unit(float v)=>(byte)Mathf.RoundToInt((float.IsFinite(v)?Math.Clamp(v,0,1):0)*255);
-       w.Write((byte)slot);w.Write(model.id);w.Write(parent.ToByteArray());w.Write(Convert.FromHexString(hash));w.Write(e.id);w.Write(tex);
+       if(!sentSlots.Add(slot))continue;w.Write((byte)slot);w.Write(model.id);w.Write(parent.ToByteArray());w.Write(Convert.FromHexString(hash));w.Write(e.id);w.Write(tex);
        foreach(float v in new[]{p.x,p.y,p.z})w.Write((short)Mathf.RoundToInt(v*1000));
        foreach(float v in new[]{q.x,q.y,q.z,q.w})w.Write((short)Mathf.RoundToInt(v*32767));
        w.Write((ushort)Mathf.RoundToInt(scale*1000));w.Write(c.r);w.Write(c.g);w.Write(c.b);w.Write(c.a);w.Write(Unit(e.roughness));w.Write(Unit(e.metallic));
@@ -99,16 +99,25 @@ public sealed partial class MenuPlugin {
    try{
      var records=MpDecodeRigid(manifest);
      if(records.Count==0){MpReleaseRigid(id);mpRemoteRigid[id]=(manifest,created);return;}
-     if(!mpRigTargets.TryGetValue(id,out var nodes)||!nodes.TryGetValue(MpHashText("joint/QuickRigCharacter_Head"),out var head)||head==null)return;
+     if(!mpRigTargets.TryGetValue(id,out var nodes))return;
      foreach(var record in records)if(!MpRigidReady(record)){MpRigidResolve(record);return;}
      foreach(var record in records){
        string path=MpRigidModel(record),tex=MpRigidTexture(record);
-       if(!MpVerifiedRigidFile(path,record.geometry,12*1024*1024)||tex.Length>0&&!MpVerifiedRigidFile(tex,record.texture,32*1024*1024))throw new InvalidDataException("Remote rigid checksum mismatch");
+       if(!MpVerifiedRigidFile(path,record.geometry,RigidCacheLimit)||tex.Length>0&&!MpVerifiedRigidFile(tex,record.texture,32*1024*1024))throw new InvalidDataException("Remote rigid checksum mismatch");
        var data=JsonSerializer.Deserialize<RigidData>(File.ReadAllBytes(path))??throw new InvalidDataException("Remote rigid model missing");
-       if(data.slot!=record.slot||data.attach!="head"||data.id!=record.parent.ToString("D")||data.parts.Length<1||data.parts.Length>8)throw new InvalidDataException("Remote rigid identity mismatch");
+       if(data.slot!=record.slot||!RigidAttachmentAllowed(data.slot,data.attach)||data.id!=record.parent.ToString("D")||data.parts.Length<1||data.parts.Length>8)throw new InvalidDataException("Remote rigid identity mismatch");
+       CheckRigidRiderBudget(data,created);
        var e=new Entry{slot=record.slot,parent=data.id,name=data.id,geometry=path,path=tex,color=$"#{record.tint.r:X2}{record.tint.g:X2}{record.tint.b:X2}{record.tint.a:X2}",roughness=record.rough,metallic=record.metal};
-       var instance=new RigidInstance{entry=e,attach=head,root=new GameObject("Remote custom "+record.slot)};created.Add(instance);
-       instance.root.SetActive(false);var t=instance.root.transform;t.SetParent(head,false);t.localPosition=record.pos;t.localRotation=record.rot;t.localScale=Vector3.one*record.scale;
+       // Resolve the same native attachment on this build, then use its exact tracked peer joint.
+       string joint="QuickRigCharacter_Head";
+       if(data.attach!="head"){
+         var localAnchor=FindRigidAnchor(data.attach,out _);
+         if(localAnchor==null||!localAnchor.name.StartsWith("QuickRigCharacter_",StringComparison.Ordinal))throw new InvalidDataException("Native "+data.attach+" joint unavailable");
+         joint=localAnchor.name;
+       }
+       if(!nodes.TryGetValue(MpHashText("joint/"+joint),out var anchor)||anchor==null)throw new InvalidDataException("Remote "+data.attach+" joint unavailable");
+       var instance=new RigidInstance{entry=e,attach=anchor,root=new GameObject("Remote custom "+record.slot)};created.Add(instance);
+       instance.root.SetActive(false);var t=instance.root.transform;t.SetParent(anchor,false);t.localPosition=record.pos;t.localRotation=record.rot;t.localScale=Vector3.one*record.scale;
        BuildRigidParts(instance,data,e);
      }
      MpReleaseRigid(id);foreach(var r in created)r.root.SetActive(true);

@@ -54,17 +54,23 @@ public sealed partial class MenuPlugin {
  static bool ValidPose(Pose? p)=>p!=null&&p.position!=null&&p.rotation!=null&&p.position.Length==3&&p.rotation.Length==4&&p.position.All(x=>float.IsFinite(x)&&Math.Abs(x)<=100000)&&p.rotation.All(x=>float.IsFinite(x)&&Math.Abs(x)<=1.01)&&Math.Abs(p.rotation.Sum(x=>x*x)-1)<.11;
  static void MpRows(){
    if(mpBrowsingSessions){MpSessionRows();return;}
-   if(uiMpTools)Add("Back to session dashboard",()=>{uiMpTools=false;index=scroll=0;});
-   string state;Peer[] peers;
-   lock(mpLock){state=mpStatus;peers=mpPeers;}
-   if(!uiMpTools)Add("Session status",()=>{message=state;});
-   if(!uiMpTools){Add("Edit display name",MpEditName);if(mpTask==null||mpTask.IsCompleted)Add("Join current map",MpJoin);else Add("Leave session",MpLeave);Add("Browse sessions",MpBrowseSessions);}
-   if(mpTask==null||mpTask.IsCompleted)Add("DEV / independent cloth preview",MpToggleStitchedPreview);
-   if(!uiMpTools)Add("Nameplates",()=>{mpShowNames=!mpShowNames;message="Rider nameplates "+(mpShowNames?"enabled.":"disabled.");}); if(peers.Length==0)Add("OTHER RIDERS  /  none currently riding",()=>{message="Connected riders appear here when they spawn.";});
-   foreach(var p in peers.OrderBy(x=>x.name).ThenBy(x=>x.id))Add("TELEPORT  /  "+p.name+(confirm=="mp:"+p.id?"  [confirm]":""),()=>MpTeleport(p.id));
+   if(!uiMpTools){
+     Add("Browse sessions",MpBrowseSessions);
+     if(mpTask==null||mpTask.IsCompleted)Add("Join current map",MpJoin);else Add("Leave session",MpLeave);
+     Add("Edit display name",MpEditName);
+     Add("View riders",()=>{uiMpTools=true;index=scroll=0;});
+     Add("Toggle nameplates",()=>{mpShowNames=!mpShowNames;message="Rider nameplates "+(mpShowNames?"enabled.":"disabled.");});return;
+   }
+   Add("Back to session dashboard",()=>{uiMpTools=false;index=scroll=0;});
+   Peer[] peers;lock(mpLock)peers=mpPeers;
+   if(peers.Length==0)Add("OTHER RIDERS / none currently riding",()=>{});
+   foreach(var p in peers.OrderBy(x=>x.name).ThenBy(x=>x.id))Add("TELEPORT / "+p.name+(confirm=="mp:"+p.id?"  [confirm]":""),()=>MpTeleport(p.id));
  }
  static void MpJoin(){MpJoinExpected(null);}
  static void MpJoinExpected(string? expected){
+   if(WardrobeTransactionPending){message="Wait for the garment change to finish.";return;}
+   if(wardrobeAccessoryActive!=null||wardrobeAccessoryPending!=null){message="Remove the local simulated accessory before multiplayer.";return;}
+   if(rigidActive.Values.Count(x=>x.entry.slot=="accessory")>1||rigidActive.Values.Any(x=>x.entry.slot is "poles" or "bindings")){message="Remove expanded local gear before multiplayer (sync pending).";return;}
    if(placerObjects.Count>0){message="Undo test objects before joining multiplayer.";return;}
    if(lastScene!=3){message="Load a map first.";return;}
    if(mpTask!=null&&!mpTask.IsCompleted)return;

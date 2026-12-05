@@ -22,6 +22,7 @@ public sealed partial class MenuPlugin {
   string title=raw.Replace("  /  "," · ").Replace(" / "," · ");
   if(raw.StartsWith("OBJECT EDITOR / open"))return ("Open object editor","Free camera, placement tools and object catalogue.","Open editor");
   if(raw.StartsWith("OBJECT EDITOR / undo"))return ("Undo last object",raw.Split('/').Last().Trim(),"Undo");
+  if(raw.StartsWith("Experimental live clothing models"))return ("Experimental live clothing","Opt in to geometry switching. Some models require a restart.",status);
   if(raw.StartsWith("Potato Mode"))return ("Potato Mode","Reduce graphics workload without changing physics.",status);
   if(raw.StartsWith("Graphics details"))return ("Graphics preset details","Inspect the performance preset and verification status.","View details");
   if(raw.StartsWith("RELOAD"))return ("Refresh local library","Reload installed content and the active loadout.","Refresh");
@@ -31,7 +32,8 @@ public sealed partial class MenuPlugin {
   if(raw.StartsWith("TELEPORT"))return (raw.Split('/').Last().Trim(),"Move to this rider after confirming.", "Teleport");
   if(raw.StartsWith("BACK")||raw.StartsWith("Back"))return ("Back to dashboard","Return to your current session.","Back");
   if(raw.StartsWith("REFRESH"))return ("Refresh sessions","Fetch active mountains from the relay.","Refresh");
-  if(raw.StartsWith("OTHER RIDERS")||raw=="No sessions listed")return ("No riders to show","Refresh the browser or join a session.","");
+  if(raw=="No sessions listed")return ("No active sessions","Refresh to check for available mountains.","");
+  if(raw.StartsWith("OTHER RIDERS"))return ("No other riders","Connected riders appear here when they spawn.","");
   if(tab==4&&mpBrowsingSessions)return (title,"Join this mountain using the matching map version.",status);
   return (title,"",status.Length>0?status:"Open");
  }
@@ -39,17 +41,17 @@ public sealed partial class MenuPlugin {
   bool show=StudioActionPage;studioActionRoot!.SetActive(show);
   if(!show)return;UiHideRows(false);scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);
   hybridSection!.gameObject.SetActive(false);
-  studioActionHeading!.text=tab==5?"Runtime & maintenance":tab==8?"Build your mountain":mpBrowsingSessions?"Available sessions":"Riders & developer tools";
-  studioActionSummary!.text=tab==5?"Graphics, local library and diagnostics":tab==8?"Place and undo objects in supported solo or shared sessions.":mpBrowsingSessions?"Choose a session. Custom maps may require a restart.":"Session actions and optional diagnostic previews";
+  studioActionHeading!.text=tab==5?"Runtime & maintenance":tab==8?"Build your mountain":mpBrowsingSessions?"Available sessions":"Riders in your session";
+  studioActionSummary!.text=tab==5?"Graphics, local library and diagnostics":tab==8?"Place and undo objects in supported solo or shared sessions.":mpBrowsingSessions?"Choose a session. Custom maps may require a restart.":"Select a connected rider to teleport after confirmation.";
   for(int i=0;i<9;i++){
    int k=scroll+i;var b=studioActionCards[i];b.gameObject.SetActive(k<labels.Count);if(k>=labels.Count)continue;
-   var a=StudioActionText(labels[k],statuses[k]);studioActionTitle[i].text=a.title;studioActionDetail[i].text=a.detail;studioActionState[i].text=a.state;studioActionState[i].color=a.state=="ON"?green:uiSoft;b.color=k==index?new Color(.24f,.20f,.39f,1):card;
+   var a=StudioActionText(labels[k],statuses[k]);studioActionTitle[i].text=a.title;studioActionDetail[i].text=a.detail;studioActionState[i].text=a.state;studioActionState[i].color=a.state=="ON"?green:uiSoft;b.color=a.state.Length==0?uiPanel:k==index?new Color(.24f,.20f,.39f,1):card;
   }
  }
  static bool StudioActionClick(float x,float y){
   if(!StudioActionPage||x<22||x>=978||y<164||y>=638)return false;
   int c=(int)((x-22)/321),r=(int)((y-164)/158),k=scroll+r*3+c;
-  if(c<3&&r<3&&(x-22)%321<310&&(y-164)%158<146&&k<labels.Count){index=k;InvokeRow();}
+  if(c<3&&r<3&&(x-22)%321<310&&(y-164)%158<146&&k<labels.Count&&StudioActionText(labels[k],statuses[k]).state.Length>0){index=k;InvokeRow();}
   return true;
  }
 }

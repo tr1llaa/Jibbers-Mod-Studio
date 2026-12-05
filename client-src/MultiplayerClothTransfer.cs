@@ -78,7 +78,7 @@ public sealed partial class MenuPlugin {
      }catch(Exception ex){L.LogWarning("MP_CLOTH_FETCH_FAILED "+ex.GetType().Name);}
      mpClothFetch=null;
    }
-   if(mpClothUpload==null&&Time.realtimeSinceStartup>=mpClothCaptureAt){
+   if(!WardrobeTransactionPending&&mpClothUpload==null&&Time.realtimeSinceStartup>=mpClothCaptureAt){
      var hips=MpFindRider();string key=MpLocalGarments()+"|"+MpLocalLook()+"|"+(clothSessionChoice?.choice??"");
      mpClothCaptureAt=Time.realtimeSinceStartup+1;
      if(hips!=null&&key!=mpClothLocalKey){

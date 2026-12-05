@@ -40,7 +40,7 @@ public sealed partial class MenuPlugin {
   for(int i=0;i<9;i++)rowbg[i].gameObject.SetActive(false);
   scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);prevButton!.gameObject.SetActive(false);nextButton!.gameObject.SetActive(false);pageLabel!.gameObject.SetActive(false);
  }
- static void StudioSkyKeyboard(){int n=hybridSkyFocus;if(Press(0x25))n--;if(Press(0x27))n++;if(Press(0x26))n-=4;if(Press(0x28))n+=4;hybridSkyFocus=Math.Clamp(n,0,7);if(Press(0x0D)){SkySelect(hybridSkyFocus);Refresh();}else HybridWorldPaint();}
+ static void StudioSkyKeyboard(){int n=hybridSkyFocus;if(Press(0x25))n--;if(Press(0x27))n++;if(Press(0x26))n-=4;if(Press(0x28))n+=4;int previous=hybridSkyFocus;hybridSkyFocus=Math.Clamp(n,0,7);if(Press(0x0D)){SkySelect(hybridSkyFocus);Refresh();}else if(previous!=hybridSkyFocus)HybridWorldPaint();}
  static bool HybridWorldClick(float x,float y){
   if(!HybridGallery)return false;
   if(x>=824&&x<978&&y>=103&&y<137){skyPage=false;index=scroll=0;Refresh();return true;}
