@@ -34,5 +34,12 @@ try{
  CosmeticSaveStore.Write(path,new(){["accessory:"+a.parent]=a,["accessory:"+b.parent]=b});Check(CosmeticSaveStore.Read(path).Count==2,"multiple accessory persistence");
  Check(!CosmeticSaveStore.Valid(a,"accessory:"+b.parent),"accessory identity mismatch rejected");
  Check(CosmeticSaveStore.Valid(a,"accessory"),"legacy accessory save accepted");
- Console.WriteLine($"COSMETIC STORE {passed}/{passed} checks passed");
+ var points=Enumerable.Range(0,36).Select(i=>new System.Numerics.Vector3(i%6*.02f,i/6*.02f,0)).ToArray();
+ var triangles=new List<int>();for(int y=0;y<5;y++)for(int x=0;x<5;x++){int i=y*6+x;triangles.AddRange(new[]{i,i+1,i+6,i+1,i+7,i+6});}
+ var rotated=points.Select(v=>System.Numerics.Vector3.Transform(v,System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitY,1.5f))+new System.Numerics.Vector3(1,2,3)).ToArray();
+ Check(GarmentShapeMetrics.Measure(points,rotated,triangles.ToArray()).Acceptable,"shape invariant to pose");
+ Check(!GarmentShapeMetrics.Measure(points,points.Select(v=>v*1.3f).ToArray(),triangles.ToArray()).Acceptable,"inflated cloth rejected");
+ Check(!GarmentShapeMetrics.Measure(points,points.Select(v=>v*.5f).ToArray(),triangles.ToArray()).Acceptable,"collapsed cloth rejected");
+ Check(GarmentShapeMetrics.Measure(points,points.Select(v=>v*1.03f).ToArray(),triangles.ToArray()).Acceptable,"minor elastic stretch accepted");
+ Console.WriteLine($"COSMETIC AND SHAPE {passed}/{passed} checks passed");
 }finally{Directory.Delete(root,true);}

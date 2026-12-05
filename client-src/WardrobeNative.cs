@@ -19,7 +19,7 @@ public sealed partial class MenuPlugin {
    public Entry? PriorChoice;
    public int OldVertices,ExpectedVertices,Frame;public float SettleAt;public MpClothSnapshot? BeforeShape;
    public float Deadline;
-   public bool Rollback,ReturnToBaseline;public WardrobeArt? PantsArt,TopArt;
+   public bool Rollback,ReturnToBaseline,NativeSettleTried;public int ShapePasses;public WardrobeArt? PantsArt,TopArt;
  }
  static WardrobeChange? wardrobeChange;
  static Entry? wardrobeNativeChoice;
@@ -196,7 +196,7 @@ public sealed partial class MenuPlugin {
    }catch(Exception ex){L.LogWarning("WARDROBE_NATIVE_RETURN_FAIL "+ex.Message);if(wardrobeChange!=null)WardrobeRollback(wardrobeChange);else message=ex.Message;}
  }
  static void WardrobeRollback(WardrobeChange state){
-   state.Rollback=true;state.Frame=Time.frameCount;state.SettleAt=Time.realtimeSinceStartup+.8f;state.Deadline=Time.realtimeSinceStartup+12;
+   state.Rollback=true;state.NativeSettleTried=false;state.ShapePasses=0;state.Frame=Time.frameCount;state.SettleAt=Time.realtimeSinceStartup+.8f;state.Deadline=Time.realtimeSinceStartup+12;
    try{state.Manager.bjy(state.Before,true);message="Restoring previous garment...";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_BEGIN");}
    catch(Exception ex){wardrobeNativeFault=true;wardrobeChange=null;message="Native rollback failed. Close the isolated game.";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_FAIL "+ex);}
  }
@@ -218,6 +218,18 @@ public sealed partial class MenuPlugin {
      if(Time.frameCount-state.Frame<3||Time.realtimeSinceStartup<state.SettleAt)return;
      int n=WardrobeValidateCloth(state.Manager,state.Rollback?state.Original:state.Candidate);
      if(n==(state.Rollback?state.OldVertices:state.ExpectedVertices)){
+       // Native Settle is not yet verified in gameplay. Enable only for isolated diagnostic runs.
+       var home=Environment.GetEnvironmentVariable("JIBBERS_STUDIO_HOME");
+       if(!state.NativeSettleTried&&!string.IsNullOrEmpty(home)&&File.Exists(Path.Combine(home,"work","diagnose-native-cloth-settle"))){
+         state.NativeSettleTried=true;
+         var initial=state.Manager.ljv;
+         if(initial!=ClothSimState.Running)throw new InvalidOperationException("Native cloth not running before settle");
+         var timer=System.Diagnostics.Stopwatch.StartNew();
+         state.Manager.Settle();
+         L.LogInfo($"WARDROBE_NATIVE_SETTLE_DIAGNOSTIC before={initial} after={state.Manager.ljv} ms={timer.ElapsedMilliseconds}");
+         if(state.Manager.ljv!=initial)throw new InvalidOperationException("Native Settle changed simulation state");
+         state.SettleAt=Time.realtimeSinceStartup+.8f;return;
+       }
        RestoreWardrobeArt(state.Manager,0,state.PantsArt);
        if(state.Rollback)RestoreWardrobeArt(state.Manager,1,state.TopArt);else if(state.ReturnToBaseline)RestoreWardrobeArt(state.Manager,1,wardrobeBaselineArt);
        var hips=MpFindRider()??throw new InvalidOperationException("Rider missing during verification");
@@ -226,8 +238,11 @@ public sealed partial class MenuPlugin {
        WardrobeLogShape(snapshot,state.Rollback?"ROLLBACK":"AFTER");
        if(state.BeforeShape==null)throw new InvalidOperationException("Missing pre-rebuild cloth shape");
        WardrobeAuditShape(state.BeforeShape,snapshot,0);
+       if(wardrobeBaselineShape!=null&&!ReferenceEquals(wardrobeBaselineShape,state.BeforeShape))WardrobeAuditShape(wardrobeBaselineShape,snapshot,0);
        if(state.Rollback)WardrobeAuditShape(state.BeforeShape,snapshot,1);
        else if(state.ReturnToBaseline&&wardrobeBaselineShape!=null)WardrobeAuditShape(wardrobeBaselineShape,snapshot,1);
+       if(state.Manager.ljv!=ClothSimState.Running)throw new InvalidOperationException("Native cloth not running after rebuild");
+       if(++state.ShapePasses<2){state.SettleAt=Time.realtimeSinceStartup+.5f;return;}
        MpDecodeStitch(MpEncodeStitch(snapshot));
        wardrobeChange=null;
        if(state.Rollback){if(state.PriorChoice!=null)ApplyClothSkin(state.PriorChoice);message="Previous garment restored.";L.LogInfo("WARDROBE_NATIVE_ROLLBACK_OK");}

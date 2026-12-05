@@ -10,22 +10,11 @@ public sealed partial class MenuPlugin {
  static void WardrobeAuditShape(MpClothSnapshot before,MpClothSnapshot after,int layer){
    var a=before.pieces.Single(x=>x.layer==layer);var b=after.pieces.Single(x=>x.layer==layer);
    if(a.vertices.Length!=b.vertices.Length||!a.indices.SequenceEqual(b.indices))throw new InvalidOperationException("Unchanged garment topology differs: "+layer);
-   var ratios=new List<float>();var seen=new HashSet<(int,int)>();
-   for(int i=0;i<a.indices.Length;i+=3){
-     for(int j=0;j<3;j++){
-       int x=a.indices[i+j],y=a.indices[i+(j+1)%3];
-       if(!seen.Add((Math.Min(x,y),Math.Max(x,y))))continue;
-       float l=Vector3.Distance(a.vertices[x],a.vertices[y]),n=Vector3.Distance(b.vertices[x],b.vertices[y]);
-       if(!float.IsFinite(l)||!float.IsFinite(n))throw new InvalidOperationException("Non-finite garment edge");
-       if(l>.003f)ratios.Add(n/l);
-     }
-   }
-   if(ratios.Count<30)throw new InvalidOperationException("Insufficient garment shape evidence");
-   ratios.Sort();float median=ratios[ratios.Count/2],p95=ratios[(int)((ratios.Count-1)*.95f)];
-   L.LogInfo($"WARDROBE_SHAPE_AUDIT layer={layer} edges={ratios.Count} median={median:F3} p95={p95:F3} extentBefore={WardrobeShapeExtent(a)} extentAfter={WardrobeShapeExtent(b)}");
-   // Conservative provisional thresholds: reject gross mesh stretching, not ordinary articulation.
-   // Unfolding/bagginess without edge stretch still needs visual validation.
-   if(median>1.20f||median<.75f||p95>1.80f)throw new InvalidOperationException("Unchanged garment failed shape audit: "+layer);
+   System.Numerics.Vector3[] Convert(Vector3[] vertices)=>vertices.Select(v=>new System.Numerics.Vector3(v.x,v.y,v.z)).ToArray();
+   var m=GarmentShapeMetrics.Measure(Convert(a.vertices),Convert(b.vertices),a.indices);
+   L.LogInfo($"WARDROBE_SHAPE_AUDIT layer={layer} edges={m.Edges} median={m.Median:F3} p95={m.P95:F3} areaRatio={m.AreaRatio:F3} extentBefore={WardrobeShapeExtent(a)} extentAfter={WardrobeShapeExtent(b)}");
+   // Detect stretching and surface area inflation; unfolding without stretching still requires visual checks.
+   if(!m.Acceptable)throw new InvalidOperationException("Unchanged garment failed shape audit: "+layer);
  }
  static void WardrobeLogShape(MpClothSnapshot snapshot,string phase){
    foreach(var p in snapshot.pieces)L.LogInfo($"WARDROBE_SHAPE_{phase} layer={p.layer} count={p.vertices.Length} extent={WardrobeShapeExtent(p)}");
