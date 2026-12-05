@@ -83,4 +83,26 @@ string cleared=System.Text.Json.JsonSerializer.Serialize(new{type="snapshot",pla
 Check(!decoder.Decode(cleared).Contains(hash),"sport removal clears cached manifest");
 File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory,"ski-test.bin"),skiBytes);
 File.WriteAllBytes(Path.Combine(AppContext.BaseDirectory,"board-test.bin"),boardBytes);
+var graphics=new JibbersGraphics.GraphicsOverrides();
+float render=1f; int mip=0; bool alive=true; bool rejectRestore=false; int fails=0;
+graphics.Apply("render",()=>true,()=>render,v=>{if(rejectRestore&&v==1f)throw new Exception("blocked");render=v;},v=>Math.Min(v,.5f));
+Check(render==.5f&&graphics.Count==1,"potato halves render scale");
+graphics.Apply("render",()=>true,()=>render,v=>render=v,v=>Math.Min(v,.5f));
+Check(graphics.Count==1,"potato reapply keeps original baseline");
+render=.8f;graphics.Apply("render",()=>true,()=>render,v=>render=v,v=>Math.Min(v,.5f));
+Check(render==.5f,"potato reapplies after native graphics reset");
+graphics.Apply("mip",()=>alive,()=>mip,v=>mip=v,v=>Math.Max(v,1));
+Check(mip==1,"potato lowers texture resolution");
+alive=false;graphics.Prune();Check(graphics.Count==1,"destroyed scene camera baseline pruned");
+rejectRestore=true;graphics.Restore((_,_)=>fails++);
+Check(fails==1&&graphics.Count==1&&render==.5f,"failed restore retains baseline for retry");
+rejectRestore=false;graphics.Restore((_,_)=>fails++);
+Check(render==1f&&graphics.Count==0,"potato restores original not intermediate graphics");
+render=.35f;graphics.Apply("render",()=>true,()=>render,v=>render=v,v=>Math.Min(v,.5f));
+Check(render==.35f,"potato never raises already lower render scale");
+graphics.Restore((_,_)=>fails++);Check(render==.35f&&graphics.Count==0,"potato restores a different baseline on next toggle");
+int stubborn=4;
+try{graphics.Apply("unsupported",()=>true,()=>stubborn,v=>{},v=>1);throw new Exception("expected readback failure");}catch(InvalidOperationException){}
+Check(stubborn==4,"unsupported setting detected by readback");
+graphics.Restore((_,_)=>fails++);Check(graphics.Count==0,"unsupported setting does not block restoration");
 Console.WriteLine($"{n}/{n} checks passed");
