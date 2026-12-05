@@ -142,7 +142,7 @@ public sealed partial class MenuPlugin {
   for(int i=0;i<5;i++){controlBg[i]=Box(tr,"Control",x,219,widths[i],38,card);controlText[i]=Label(controlBg[i].transform,"Control text","",5,0,widths[i]-10,38,15,white,TextAnchor.MiddleCenter);x+=widths[i]+5;}
  }
  static void ScaleMenu(){
-  float scale=Math.Min(1f,Math.Min(Screen.width/1060f,Screen.height/840f));
+  float scale=Math.Min(1.5f,Math.Min(Screen.width/1280f,Screen.height/840f));panelX=220+(Screen.width/scale-1220)/2;panelY=(Screen.height/scale-760)/2;if(hybridShell!=null)Position(hybridShell.GetComponent<RectTransform>(),panelX-220,panelY,1220,760);
   if(menuCanvas!=null&&Math.Abs(scale-uiScale)>.001f){uiScale=scale;menuCanvas.scaleFactor=uiScale;}
  }
  static void LayoutBrowser(){

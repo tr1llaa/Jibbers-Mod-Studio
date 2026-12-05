@@ -50,7 +50,7 @@ public sealed partial class MenuPlugin {
    dayNextLog=Time.realtimeSinceStartup+10f;
    L.LogInfo($"DAYNIGHT_SAMPLE t={dayEnv.dayNightT:R} speed={dayEnv.timeFlowSpeed:R} fixed={dayEnv.fixedTime} update={dayEnv.updateTime} hold={dayHold}");
    DayNightSkyDiagnostic();
-   if(open&&tab==2&&!draggingScroll)Refresh();
+   if(open&&tab==7&&!draggingScroll)Refresh();
   }catch(Exception e){DayNightFault(e);}
  }
  static string DayMat(Material? m){

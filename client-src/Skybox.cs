@@ -113,7 +113,7 @@ public sealed partial class MenuPlugin {
   L.LogInfo("SKY_SELECT "+choice);
  }
  static void SkyRows(){
-  Add("BACK / physics",()=>{skyPage=false;index=scroll=0;});
+  Add("BACK / world",()=>{skyPage=false;index=scroll=0;});
   SkyRead();
   Add("SKYBOX / "+(skyFailed?"UNAVAILABLE":skyChoice==skyNames.Length?skyCustom:skyNames[skyChoice]),()=>SkySelect(0));
   for(int i=0;i<skyNames.Length;i++){int n=i;Add((skyChoice==n?"ACTIVE / ":"SKY / ")+skyNames[n],()=>SkySelect(n));}

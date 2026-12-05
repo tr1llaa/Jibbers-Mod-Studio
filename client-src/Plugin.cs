@@ -31,9 +31,9 @@ public sealed partial class MenuPlugin : BasePlugin {
  static Text[] rows=new Text[9], tabs=new Text[6];
  static Image[] rowbg=new Image[9],tabbg=new Image[6];
  static Font font=null!;
- static Color bg=new(.045f,.055f,.08f,.97f),card=new(.085f,.10f,.145f,.98f),muted=new(.62f,.67f,.77f,1),accent=new(.42f,.35f,.94f,1),white=new(.95f,.96f,1,1);
+ static Color bg=new(.055f,.067f,.106f,.98f),card=new(.10f,.125f,.18f,.99f),muted=new(.62f,.67f,.77f,1),accent=new(.42f,.35f,.94f,1),white=new(.95f,.96f,1,1);
  static bool open=false,failed=false; static bool oldCursor; static CursorLockMode oldLock; static float confirmAt;
- static int tab=0,index=0,scroll=0;
+ static int tab=6,index=0,scroll=0;
  static string message="Select an item. F8 toggles the menu.";
  static string currentMap="Unknown";
  static List<Entry> entries=new();
@@ -77,7 +77,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   canvas=new GameObject("Jibbers Mod Menu");Object.DontDestroyOnLoad(canvas);
   var cv=canvas.AddComponent<Canvas>();cv.renderMode=RenderMode.ScreenSpaceOverlay;cv.sortingOrder=30000;menuCanvas=cv;ScaleMenu();
   font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-  var p=Box(canvas.transform,"Panel",panelX,panelY,1000,760,bg);panel=p.gameObject;
+  var shell=Box(canvas.transform,"Hybrid shell",panelX-220,panelY,1220,760,bg);hybridShell=shell.gameObject;var p=Box(shell.transform,"Panel",220,0,1000,760,bg);panel=p.gameObject;
   Box(panel.transform,"Accent",0,0,1000,4,accent);
   head=Label(panel.transform,"Header","JIBBERS  /  MOD STUDIO",22,13,900,39,30,white);
   desc=Label(panel.transform,"Description","PRIVATE RUNTIME  •  SESSION MODS",24,55,950,28,18,muted);
@@ -85,29 +85,26 @@ public sealed partial class MenuPlugin : BasePlugin {
   for(int i=0;i<6;i++){tabbg[i]=Box(panel.transform,"Tab",22+i*160,98,152,43,card);tabs[i]=Label(tabbg[i].transform,"Title",ns[i],0,0,152,43,17,white,TextAnchor.MiddleCenter);}
   for(int i=0;i<9;i++){rowbg[i]=Box(panel.transform,"Row",22,156+i*47,696,42,card);rows[i]=Label(rowbg[i].transform,"Title","",13,0,670,42,18,white);rowStatus[i]=Label(rowbg[i].transform,"State","",519,0,183,39,14,green,TextAnchor.MiddleRight);}
   footer=Label(panel.transform,"Footer","",24,682,952,65,17,muted);
-  CreateBrowser();CreateMouseControls();LoadCatalog();LoadStore();CreateHint();Refresh();panel.SetActive(open);L.LogInfo("MENU_CANVAS_OK");
+  CreateBrowser();CreateMouseControls();CreateHybrid();LoadCatalog();LoadStore();CreateHint();Refresh();hybridShell!.SetActive(open);L.LogInfo("MENU_CANVAS_OK");
  }
  static void LoadCatalog(){
   try{var c=JsonSerializer.Deserialize<Catalog>(File.ReadAllText(Path.Combine(Root,"catalog.json")));entries=c?.entries??new();installed=c?.loadout??new();if(c!=null&&c.loadout.TryGetValue("map",out var map)&&map.TryGetProperty("name",out var n))currentMap=n.GetString()??"Unknown";message=$"{entries.Count} local library items • cosmetics save automatically.";}catch(Exception e){message="Catalog unavailable: "+e.Message;L.LogError(e);}
  }
  static void Add(string s,Action a){labels.Add(s);actions.Add(a);statuses.Add("");}
  static void Refresh(){
-  labels.Clear();actions.Clear();statuses.Clear();
+  labels.Clear();actions.Clear();statuses.Clear();hybridSliders.Clear();
   if(tab==0){
    BuildSkinRows();
   }else if(tab==1){
    foreach(var e in entries.Where(e=>e.kind=="map")){var x=e;Add((e.name==currentMap?"ACTIVE  /  ":"MAP  /  ")+e.name,()=>SwitchMap(x));}
    Add("REFRESH  /  local library",()=>{LoadCatalog();Refresh();});
-  }else if(tab==2&&skyPage){SkyRows();
   }else if(tab==2){
-   Add("SKYBOX / custom skies",()=>{skyPage=true;index=scroll=0;});
-   Add($"TIME SCALE       {speed:0.00}x    [−]",()=>SetSpeed(speed-.15f));
-   Add($"TIME SCALE       {speed:0.00}x    [+]",()=>SetSpeed(speed+.15f));
-   Add($"GRAVITY             {gravity:0.00}x    [−]",()=>SetGravity(gravity-.20f));
-   Add($"GRAVITY             {gravity:0.00}x    [+]",()=>SetGravity(gravity+.20f));
-   Add("RESET  /  restore original physics",ResetPhysics);
-   TweakRows();
-   DayNightRows();
+   HybridPhysicsRows();
+  }else if(tab==7&&skyPage){SkyRows();
+  }else if(tab==7){
+   HybridWorldRows();
+  }else if(tab==8){PlacerRows();
+  }else if(tab==6){HybridHomeRows();
   }else if(tab==3){BuildCategorizedStore();
   }else if(tab==4){MpRows();
   }else{
@@ -123,22 +120,23 @@ public sealed partial class MenuPlugin : BasePlugin {
   if(index<scroll)scroll=index;if(index>=scroll+9)scroll=index-8;
   scroll=Math.Clamp(scroll,0,Math.Max(0,labels.Count-9));
   LayoutBrowser();
-  for(int i=0;i<6;i++){tabbg[i].color=i==tab?accent:card;}
+  HybridLayout();
   PaintRows();
  }
  static void PaintRows(){
   for(int i=0;i<9;i++){int k=scroll+i;rowbg[i].gameObject.SetActive(k<labels.Count);if(k<labels.Count){rowbg[i].color=k==index?new Color(.20f,.18f,.34f,1):card;rows[i].text=(k==index?">  ":"    ")+labels[k];rowStatus[i].text=statuses[k];rowStatus[i].color=statuses[k].StartsWith("ACTIVE")?green:statuses[k]=="DOWNLOADED"?blue:muted;}}
   PaintScroll();
-  desc!.text=$"PRIVATE RUNTIME    /    {currentMap}    /    {new[]{"GEAR","MAP LIBRARY","SIMULATION","MOD.IO STORE","MULTIPLAYER","TOOLS"}[tab]}";
+  HybridPaint();
+  desc!.text=$"{currentMap}   /   {HybridNames[tab]}";
   footer!.text=$"{message}\nMouse wheel / scrollbar / page buttons  |  F8 close  |  Arrow keys optional   |   {Math.Min(index+1,labels.Count)}/{labels.Count}";
  }
- static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+6)%6;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key, then refresh.";}Refresh();}
- static void Toggle(){draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(panel!=null)panel.SetActive(open);if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
+ static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+9)%9;hybridDrag=-1;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key, then refresh.";}Refresh();}
+ static void Toggle(){draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(hybridShell!=null)hybridShell.SetActive(open);hybridDrag=-1;if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
  static void InvokeRow(){if(index<0||index>=actions.Count)return;try{actions[index]();}catch(Exception e){message="Failed: "+e.Message;L.LogError(e);}Refresh();}
  static void Click(IntPtr wnd){
   if(!MenuPoint(wnd,out float x,out float y))return;
+  if(HybridClick(x,y))return;if(HybridWorldClick(x,y))return;
   if(MouseControlClick(x,y))return;
-  if(x>=22&&x<978&&y>=98&&y<141){Tab(Math.Clamp((int)((x-22)/160),0,5));return;}
   if(BrowseClick(x,y))return;
   float start=IsBrowse?268:156, step=IsBrowse?43:51;
   if(x>=(IsBrowse?266:22)&&x<950&&y>=start&&y<start+9*step){int r=(int)((y-start)/step);if(r<9&&scroll+r<labels.Count){index=scroll+r;InvokeRow();}}
@@ -149,23 +147,23 @@ public sealed partial class MenuPlugin : BasePlugin {
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
    ScaleMenu();UpdateGravityState();
    StoreTick();SceneTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
-   if(pid!=(uint)Environment.ProcessId){draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
+   if(pid!=(uint)Environment.ProcessId){hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    if(Press(0x77)){if(placerArmed)PlacerExit();Toggle();inputAfter=Time.realtimeSinceStartup+.35f;L.LogInfo("MENU_TOGGLE "+open);}
    if(!placerArmed)TweakTick();
    if(!open){if(placerArmed){PlacerTick();return;}foreach(var k in new[]{0x25,0x27,0x26,0x28,0x0D,0x01})Press(k);return;}
    if(Time.realtimeSinceStartup<inputAfter)return;
    if(IsBrowse&&searching){if(Press(0x01)){searching=false;Click(wnd);Refresh();return;}if(SearchTick())return;}else if(IsBrowse)SearchTick();
-   if(MpNameTick())return; MouseScrollTick(wnd);
+   if(MpNameTick())return; HybridDragTick(wnd); if(hybridDrag>=0)return; MouseScrollTick(wnd);
    if(IsBrowse&&Press(0xDB))SelectCategory((Category+(tab==0?12:13))%(tab==0?13:14));
    if(IsBrowse&&Press(0xDD))SelectCategory((Category+1)%(tab==0?13:14));
    if(Press(0x21)){index=Math.Max(0,index-9);Refresh();}
    if(Press(0x22)){index=Math.Min(Math.Max(0,labels.Count-1),index+9);Refresh();}
-   if(Press(0x25))Tab(tab-1);if(Press(0x27))Tab(tab+1);
+   if(Press(0x25))Tab(hybridOrder[(Array.IndexOf(hybridOrder,tab)+8)%9]);if(Press(0x27))Tab(hybridOrder[(Array.IndexOf(hybridOrder,tab)+1)%9]);
    if(Press(0x26)){index=Math.Max(0,index-1);Refresh();}
    if(Press(0x28)){index=Math.Min(Math.Max(0,labels.Count-1),index+1);Refresh();}
    if(Press(0x0D))InvokeRow();
    if(Press(0x01))Click(wnd);
-  }catch(Exception e){failed=true;L.LogError("MENU_DISABLED "+e);if(canvas!=null)canvas.SetActive(false);}
+  }catch(Exception e){failed=true;L.LogError("MENU_DISABLED "+e);if(open){Cursor.lockState=oldLock;Cursor.visible=oldCursor;open=false;}if(canvas!=null)canvas.SetActive(false);}
  }
  static void SetSpeed(float v){speed=Math.Clamp(v,.25f,1.75f);Time.timeScale=speed;message=$"Time scale set to {Time.timeScale:0.00}x (session only).";L.LogInfo("MENU_SPEED "+Time.timeScale);}
  static unsafe void UpdateGravityState(){
