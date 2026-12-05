@@ -23,8 +23,8 @@ public sealed partial class MenuPlugin {
  static bool InstalledEnabled(string slot)=>installed.TryGetValue(slot,out var item)&&item.ValueKind==JsonValueKind.Object&&(!item.TryGetProperty("enabled",out var en)||en.ValueKind!=JsonValueKind.False);
  static string InstalledName(string slot)=>installed.TryGetValue(slot,out var o)&&o.ValueKind==JsonValueKind.Object&&o.TryGetProperty("name",out var n)?n.GetString()??"Default":"Default";
  static int InstalledId(string slot)=>installed.TryGetValue(slot,out var o)&&o.ValueKind==JsonValueKind.Object&&o.TryGetProperty("id",out var n)&&int.TryParse(n.ToString(),out var id)?id:0;
- static string ActiveName(string slot)=>rigidActive.TryGetValue(slot,out var model)?model.entry.name:session.TryGetValue(slot,out var e)?e.name:InstalledEnabled(slot)?InstalledName(slot):"Default";
- static bool Active(Entry e)=>rigidActive.ContainsKey(e.slot)&&e.compatibility!="rigid"?false:e.compatibility=="cloth-model"||e.compatibility=="cloth-skin"?(session.TryGetValue(e.slot,out var cloth)?cloth.choice==e.choice:installed.TryGetValue(e.slot,out var record)&&record.TryGetProperty("cloth_choice",out var cc)&&cc.GetString()==e.choice):e.compatibility=="rigid"?rigidActive.TryGetValue(e.slot,out var model)&&model.entry.geometry==e.geometry&&model.entry.path==e.path&&model.entry.name==e.name:e.kind=="skin"&&(session.TryGetValue(e.slot,out var s)?s.id==e.id&&s.path==e.path:InstalledEnabled(e.slot)&&InstalledId(e.slot)>0&&InstalledId(e.slot)==e.id&&(InstalledName(e.slot)==e.name||entries.Count(x=>x.kind=="skin"&&x.slot==e.slot&&x.id==e.id)==1));
+ static string ActiveName(string slot)=>slot=="accessory"&&rigidActive.Values.Any(x=>x.entry.slot==slot)?string.Join(", ",rigidActive.Values.Where(x=>x.entry.slot==slot).Select(x=>x.entry.name)):rigidActive.TryGetValue(slot,out var model)?model.entry.name:session.TryGetValue(slot,out var e)?e.name:InstalledEnabled(slot)?InstalledName(slot):"Default";
+ static bool Active(Entry e)=>e.compatibility=="cloth-accessory"?wardrobeAccessoryChoice?.choice==e.choice:rigidActive.ContainsKey(e.slot)&&e.compatibility!="rigid"?false:e.compatibility=="cloth-model"||e.compatibility=="cloth-skin"?(session.TryGetValue(e.slot,out var cloth)?cloth.choice==e.choice:installed.TryGetValue(e.slot,out var record)&&record.TryGetProperty("cloth_choice",out var cc)&&cc.GetString()==e.choice):e.compatibility=="rigid"?rigidActive.TryGetValue(RigidKey(e),out var model)&&model.entry.geometry==e.geometry&&model.entry.path==e.path&&model.entry.name==e.name:e.kind=="skin"&&(session.TryGetValue(e.slot,out var s)?s.id==e.id&&s.path==e.path:InstalledEnabled(e.slot)&&InstalledId(e.slot)>0&&InstalledId(e.slot)==e.id&&(InstalledName(e.slot)==e.name||entries.Count(x=>x.kind=="skin"&&x.slot==e.slot&&x.id==e.id)==1));
  static bool Active(StoreEntry e)=>e.kind=="Map"?InstalledId("map")==e.id:categorySlots.Skip(1).Where(x=>x!="map").Any(slot=>session.TryGetValue(slot,out var s)?s.id==e.id:InstalledEnabled(slot)&&InstalledId(slot)==e.id);
  static string ActiveType(Entry e)=>session.ContainsKey(e.slot)?"SAVED":"INSTALLED";
  static bool TextMatch(string s)=>Query.Length==0||s.Contains(Query,StringComparison.OrdinalIgnoreCase);
@@ -62,18 +62,19 @@ public sealed partial class MenuPlugin {
  static void BackFamily(){if(fittingModel){fittingModel=false;}else skinFamily="";index=scroll=0;skinSearch="";searching=false;}
  static bool FamilyActive(IEnumerable<Entry> group){
    var first=group.First();
-   if(rigidActive.TryGetValue(first.slot,out var current))return FamilyKey(current.entry)==FamilyKey(first);
+   if(first.compatibility=="cloth-accessory")return wardrobeAccessoryChoice!=null&&FamilyKey(wardrobeAccessoryChoice)==FamilyKey(first);
+   if(rigidActive.TryGetValue(RigidKey(first),out var current))return FamilyKey(current.entry)==FamilyKey(first);
    if(first.slot=="top"&&first.parent.Length>0&&first.parent.Equals(NativeTopParent(),StringComparison.OrdinalIgnoreCase))return true;
    return group.Any(Active);
  }
  static bool FamilyMatches(IEnumerable<Entry> group)=>TextMatch(FamilyTitle(group))||group.Any(e=>TextMatch(e.name+" "+e.slot+" "+e.package));
  static void AddSkinVariant(Entry e,string name){
    var item=e;
-   string status=(e.compatibility=="cloth-model"||e.compatibility=="cloth-skin")?(Active(e)?"ACTIVE / CLOTH":SameNativeCloth(e)?"APPLY LIVE":e.kind=="model"&&string.Equals(NativeTopParent(),e.parent,StringComparison.OrdinalIgnoreCase)?"MODEL EQUIPPED":"EQUIP / RESTART"):e.compatibility=="rigid"?(Active(e)?"MODEL ACTIVE":"LIVE MODEL"):e.kind=="model"?"MODEL / UNSUPPORTED":e.compatibility!="live"&&e.compatibility!="cloth-skin"?"UNSUPPORTED":Active(e)?"ACTIVE / "+ActiveType(e):"APPLY SKIN";
-   AddStatus(name,status,()=>{if(item.compatibility=="rigid"){ApplyRigid(item);return;}if(item.compatibility=="cloth-model"||item.compatibility=="cloth-skin"){SelectNativeCloth(item);return;}if(item.compatibility!="live"&&item.compatibility!="cloth-skin"||item.kind=="model"){if(item.kind=="skin"&&item.id>0&&Guid.TryParse(item.parent,out _)&&item.reason.Contains("Parent model not available")){StartStoreJob("download",item.id);return;}message=item.reason;return;}if(Active(item)){message=item.name+" is already active.";return;}ApplySkin(item);});
+   string status=e.compatibility=="cloth-accessory"?(Active(e)?"ACTIVE / CLOTH":"LIVE ACCESSORY / DEV"):(e.compatibility=="cloth-model"||e.compatibility=="cloth-skin")?(Active(e)?"ACTIVE / CLOTH":SameNativeCloth(e)?"APPLY LIVE":e.kind=="model"&&string.Equals(NativeTopParent(),e.parent,StringComparison.OrdinalIgnoreCase)?"MODEL EQUIPPED":(WardrobeNativeEnabled()?"LIVE MODEL / DEV":"EQUIP / RESTART")):e.compatibility=="rigid"?(Active(e)?"MODEL ACTIVE":"LIVE MODEL"):e.kind=="model"?"MODEL / UNSUPPORTED":e.compatibility!="live"&&e.compatibility!="cloth-skin"?"UNSUPPORTED":Active(e)?"ACTIVE / "+ActiveType(e):"APPLY SKIN";
+   AddStatus(name,status,()=>{if(item.compatibility=="cloth-accessory"){WardrobeEquipAccessory(item);return;}if(item.compatibility=="rigid"){ApplyRigid(item);return;}if(item.compatibility=="cloth-model"||item.compatibility=="cloth-skin"){SelectNativeCloth(item);return;}if(item.compatibility!="live"&&item.compatibility!="cloth-skin"||item.kind=="model"){if(item.kind=="skin"&&item.id>0&&Guid.TryParse(item.parent,out _)&&item.reason.Contains("Parent model not available")){StartStoreJob("download",item.id);return;}message=item.reason;return;}if(Active(item)){message=item.name+" is already active.";return;}ApplySkin(item);});
 
  }
- static void BuildSkinRows(){
+ static void BuildSkinRows(){if(wardrobeNativeChoice!=null&&skinCategory is 0 or 5)AddStatus("Restore starting top geometry","LIVE RESET",()=>WardrobeReturnNative());
    var groups=LocalItems(skinCategory).GroupBy(FamilyKey).OrderByDescending(FamilyActive).ThenBy(g=>FamilyTitle(g),StringComparer.OrdinalIgnoreCase).ToList();
    var current=groups.FirstOrDefault(g=>g.Key==skinFamily);
    if(current==null){skinFamily="";fittingModel=false;}
@@ -88,12 +89,12 @@ public sealed partial class MenuPlugin {
    }else{
      AddStatus(fittingModel?"<  Back to variants":"<  All "+categoryNames[skinCategory].ToLowerInvariant(),"BACK",BackFamily);
      if(fittingModel){
-       BuildRigidFitRows(current.First().slot);return;
+       BuildRigidFitRows(RigidKey(current.First()));return;
      }
      var model=current.FirstOrDefault(x=>x.kind=="model");
-     if(model!=null){var mod=model;AddStatus("Equip "+FamilyTitle(current),model.compatibility=="unsupported"?"UNSUPPORTED":FamilyActive(current)?"MODEL EQUIPPED":"EQUIP MODEL",()=>{if(FamilyActive(current)){message="Choose a variant below.";return;}if(mod.compatibility=="rigid")ApplyRigid(mod);else if(mod.compatibility=="cloth-model")SelectNativeCloth(mod);else message=mod.reason;});}
-     if(rigidActive.TryGetValue(current.First().slot,out var fit)&&FamilyKey(fit.entry)==current.Key){
-       AddStatus("Adjust model fit","POSITION / ROTATION",()=>{fittingModel=true;index=scroll=0;});
+     if(model!=null){var mod=model;AddStatus("Equip "+FamilyTitle(current),model.compatibility=="unsupported"?"UNSUPPORTED":FamilyActive(current)?"MODEL EQUIPPED":"EQUIP MODEL",()=>{if(FamilyActive(current)){message="Choose a variant below.";return;}if(mod.compatibility=="rigid")ApplyRigid(mod);else if(mod.compatibility=="cloth-accessory")WardrobeEquipAccessory(mod);else if(mod.compatibility=="cloth-model")SelectNativeCloth(mod);else message=mod.reason;});}
+     if(rigidActive.TryGetValue(RigidKey(current.First()),out var fit)&&FamilyKey(fit.entry)==current.Key){
+       AddStatus("Adjust model fit","3D MOVE / ROTATE / SCALE",()=>{fittingModel=true;index=scroll=0;});
      }
      var variants=current.Where(x=>x.kind=="skin"&&TextMatch(x.name+" "+x.package)).OrderByDescending(Active).ThenBy(x=>x.name,StringComparer.OrdinalIgnoreCase).ToList();
      foreach(var e in variants){
@@ -101,8 +102,9 @@ public sealed partial class MenuPlugin {
        if(variants.Count(x=>string.Equals(x.name,e.name,StringComparison.OrdinalIgnoreCase))>1)name+=" / "+e.package;
        AddSkinVariant(e,name);
      }
-     if(rigidActive.TryGetValue(current.First().slot,out var activeFit)&&FamilyKey(activeFit.entry)==current.Key){
-       var slot=current.First().slot;AddStatus("Remove model","RESET",()=>ResetSavedCosmetic(slot));
+     if(wardrobeAccessoryChoice!=null&&FamilyKey(wardrobeAccessoryChoice)==current.Key)AddStatus("Remove simulated accessory","LIVE RESET",WardrobeRemoveAccessory);
+     if(rigidActive.TryGetValue(RigidKey(current.First()),out var activeFit)&&FamilyKey(activeFit.entry)==current.Key){
+       var slot=RigidKey(current.First());AddStatus("Remove model","RESET",()=>ResetSavedCosmetic(slot));
      }
    }
   foreach(var slot in installed.Keys.Where(k=>k!="map"&&(skinCategory==0||k==categorySlots[skinCategory])).OrderBy(k=>k)){
@@ -141,9 +143,10 @@ public sealed partial class MenuPlugin {
   float[] widths={236,108,111,112,115};float x=266;
   for(int i=0;i<5;i++){controlBg[i]=Box(tr,"Control",x,219,widths[i],38,card);controlText[i]=Label(controlBg[i].transform,"Control text","",5,0,widths[i]-10,38,15,white,TextAnchor.MiddleCenter);x+=widths[i]+5;}
  }
+ static bool wardrobeLayoutWide;
  static void ScaleMenu(){
-  if(hybridScreenW==Screen.width&&hybridScreenH==Screen.height)return;hybridScreenW=Screen.width;hybridScreenH=Screen.height;
-  float scale=Math.Min(1.5f,Math.Min(Screen.width/1280f,Screen.height/840f));panelX=220+(Screen.width/scale-1220)/2;panelY=(Screen.height/scale-760)/2;if(hybridShell!=null)Position(hybridShell.GetComponent<RectTransform>(),panelX-220,panelY,1220,760);F3Reposition();
+  bool wide=open&&tab==0;if(hybridScreenW==Screen.width&&hybridScreenH==Screen.height&&wardrobeLayoutWide==wide)return;wardrobeLayoutWide=wide;hybridScreenW=Screen.width;hybridScreenH=Screen.height;
+  float width=wide?1592f:1220f;float scale=Math.Min(1.5f,Math.Min(Screen.width/(width+60),Screen.height/840f));panelX=220+(Screen.width/scale-width)/2;panelY=(Screen.height/scale-760)/2;if(hybridShell!=null)Position(hybridShell.GetComponent<RectTransform>(),panelX-220,panelY,1220,760);F3Reposition();
   if(menuCanvas!=null&&Math.Abs(scale-uiScale)>.001f){uiScale=scale;menuCanvas.scaleFactor=uiScale;}
  }
  static void LayoutBrowser(){

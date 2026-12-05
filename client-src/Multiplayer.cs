@@ -67,6 +67,9 @@ public sealed partial class MenuPlugin {
  }
  static void MpJoin(){MpJoinExpected(null);}
  static void MpJoinExpected(string? expected){
+   if(WardrobeTransactionPending){message="Wait for the garment change to finish.";return;}
+   if(wardrobeAccessoryActive!=null||wardrobeAccessoryPending!=null){message="Remove the local simulated accessory before multiplayer.";return;}
+   if(rigidActive.Values.Count(x=>x.entry.slot=="accessory")>1||rigidActive.Values.Any(x=>x.entry.slot is "poles" or "bindings")){message="Remove expanded local gear before multiplayer (sync pending).";return;}
    if(placerObjects.Count>0){message="Undo test objects before joining multiplayer.";return;}
    if(lastScene!=3){message="Load a map first.";return;}
    if(mpTask!=null&&!mpTask.IsCompleted)return;

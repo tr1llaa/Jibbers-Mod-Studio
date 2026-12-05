@@ -65,7 +65,7 @@ public sealed partial class MenuPlugin {
      return result;
    }catch{return null;}
  }
- static string? MpLocalLook(){
+ static string? MpLocalLook(){if(WardrobeTransactionPending)return mpLastLook;
    if(Time.realtimeSinceStartup<mpNextLook)return mpLastLook;
    mpNextLook=Time.realtimeSinceStartup+2;
    var records=new List<string>();

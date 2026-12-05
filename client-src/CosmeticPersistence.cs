@@ -27,9 +27,9 @@ public sealed partial class MenuPlugin {
    LoadCosmeticChoices();
    try{
      var rec=new SavedCosmetic{id=e.id,slot=e.slot,name=e.name,parent=e.parent,kind=e.kind,compatibility=e.compatibility,choice=e.choice,
-       texture=CosmeticSaveStore.Hash(e.path,32*1024*1024),geometry=CosmeticSaveStore.Hash(e.geometry,12*1024*1024)};
-     var next=new Dictionary<string,SavedCosmetic>(savedCosmetics!){[e.slot]=rec};
-     CommitCosmetics(next);cosmeticAttempts[e.slot]=-1;cosmeticRetryAt.Remove(e.slot);mpNextLook=0;mpRigidCaptureAt=0;
+       texture=CosmeticSaveStore.Hash(e.path,32*1024*1024),geometry=CosmeticSaveStore.Hash(e.geometry,RigidCacheLimit)};
+     string key=e.compatibility=="rigid"?RigidKey(e):e.slot;var next=new Dictionary<string,SavedCosmetic>(savedCosmetics!){[key]=rec};if(key!=e.slot&&next.TryGetValue(e.slot,out var legacy)&&legacy.parent==e.parent)next.Remove(e.slot);
+     CommitCosmetics(next);cosmeticAttempts[key]=-1;cosmeticRetryAt.Remove(key);mpNextLook=0;mpRigidCaptureAt=0;
      if(!cosmeticSaveBlocked)L.LogInfo("COSMETIC_SAVED "+e.slot+" "+e.name);
    }catch(Exception ex){message="Equipped, but could not save cosmetic.";L.LogWarning("COSMETIC_SAVE_FAILED "+e.slot+" "+ex.GetType().Name+" "+ex.Message);}
  }
@@ -38,19 +38,20 @@ public sealed partial class MenuPlugin {
    try{var next=new Dictionary<string,SavedCosmetic>(savedCosmetics);next.Remove(slot);CommitCosmetics(next);cosmeticAttempts.Remove(slot);cosmeticRetryAt.Remove(slot);mpNextLook=0;mpRigidCaptureAt=0;L.LogInfo("COSMETIC_FORGOTTEN "+slot);}
    catch(Exception ex){L.LogWarning("COSMETIC_RESET_SAVE_FAILED "+ex.GetType().Name);}
  }
- static void ResetSavedCosmetic(string slot){ResetSkin(slot);ForgetCosmetic(slot);}
+ static void ResetSavedCosmetic(string slot){if(slot=="accessory"&&wardrobeAccessoryActive!=null){WardrobeRemoveAccessory();return;}ResetSkin(slot);if(slot=="accessory"){LoadCosmeticChoices();foreach(var key in savedCosmetics!.Keys.Where(k=>k==slot||k.StartsWith("accessory:",StringComparison.Ordinal)).ToArray())ForgetCosmetic(key);}else ForgetCosmetic(slot);}
  static void ResetSavedCosmetics(){
+   if(wardrobeAccessoryActive!=null){WardrobeRemoveAccessory();return;}
    ResetSkins();LoadCosmeticChoices();
    try{CommitCosmetics(new());RestartCosmeticQueue();mpNextLook=0;mpRigidCaptureAt=0;}
    catch(Exception ex){L.LogWarning("COSMETIC_RESET_SAVE_FAILED "+ex.GetType().Name);}
  }
  static Entry? FindSavedCosmetic(SavedCosmetic rec){
    foreach(var e in entries.Where(e=>e.id==rec.id&&e.slot==rec.slot&&e.name==rec.name&&e.parent==rec.parent&&e.kind==rec.kind&&e.compatibility==rec.compatibility&&e.choice==rec.choice)){
-     try{if(CosmeticSaveStore.Hash(e.path,32*1024*1024)==rec.texture&&CosmeticSaveStore.Hash(e.geometry,12*1024*1024)==rec.geometry)return e;}catch{}
+     try{if(CosmeticSaveStore.Hash(e.path,32*1024*1024)==rec.texture&&CosmeticSaveStore.Hash(e.geometry,RigidCacheLimit)==rec.geometry)return e;}catch{}
    }
    return null;
  }
- static bool CosmeticIsActive(Entry e)=>e.compatibility=="rigid"?rigidActive.TryGetValue(e.slot,out var r)&&r.root!=null&&r.entry.name==e.name&&r.entry.geometry==e.geometry&&r.entry.path==e.path:session.TryGetValue(e.slot,out var s)&&s.id==e.id&&s.name==e.name&&s.path==e.path&&s.choice==e.choice;
+ static bool CosmeticIsActive(Entry e)=>e.compatibility=="rigid"?rigidActive.TryGetValue(RigidKey(e),out var r)&&r.root!=null&&r.entry.name==e.name&&r.entry.geometry==e.geometry&&r.entry.path==e.path:session.TryGetValue(e.slot,out var s)&&s.id==e.id&&s.name==e.name&&s.path==e.path&&s.choice==e.choice;
  static void CosmeticRestoreTick(){
    LoadCosmeticChoices();
    if(lastScene!=cosmeticScene){if(cosmeticScene==3&&lastScene!=3)ResetSkins();cosmeticScene=lastScene;cosmeticRider=0;RestartCosmeticQueue();cosmeticRestoreAt=Time.realtimeSinceStartup+.25f;}
@@ -58,31 +59,31 @@ public sealed partial class MenuPlugin {
    cosmeticRestoreAt=Time.realtimeSinceStartup+.08f;
    var rider=MpFindRider();if(rider==null)return;
    if(rider.GetInstanceID()!=cosmeticRider){cosmeticRider=rider.GetInstanceID();RestartCosmeticQueue();}
-   foreach(var rec in savedCosmetics.Values.OrderBy(r=>CosmeticPriority(r.slot)).ToArray()){
-     if(cosmeticAttempts.TryGetValue(rec.slot,out int tries)&&tries>=8)continue;
+   foreach(var saved in savedCosmetics.OrderBy(r=>CosmeticPriority(r.Value.slot)).ToArray()){var rec=saved.Value;string restoreKey=saved.Key;
+     if(cosmeticAttempts.TryGetValue(restoreKey,out int tries)&&tries>=8)continue;
      // Once restored, avoid hashing textures every frame. Rigid previews can
      // disappear on a rider change, which resets the attempt tracking above.
      if(tries<0)continue;
-     if(cosmeticRetryAt.TryGetValue(rec.slot,out var retry)&&Time.realtimeSinceStartup<retry)continue;
+     if(cosmeticRetryAt.TryGetValue(restoreKey,out var retry)&&Time.realtimeSinceStartup<retry)continue;
      var e=FindSavedCosmetic(rec);
-     if(e==null){cosmeticAttempts[rec.slot]=8;L.LogWarning("COSMETIC_RESTORE_UNAVAILABLE "+rec.slot);continue;}
-     if((e.compatibility=="cloth-skin"||e.compatibility=="cloth-model")&&!SameNativeCloth(e)){cosmeticAttempts[rec.slot]=8;L.LogInfo("COSMETIC_RESTORE_PARENT_CHANGED "+rec.slot);continue;}
+     if(e==null){cosmeticAttempts[restoreKey]=8;L.LogWarning("COSMETIC_RESTORE_UNAVAILABLE "+rec.slot);continue;}
+     if((e.compatibility=="cloth-skin"||e.compatibility=="cloth-model")&&!SameNativeCloth(e)){cosmeticAttempts[restoreKey]=8;L.LogInfo("COSMETIC_RESTORE_PARENT_CHANGED "+rec.slot);continue;}
      if(e.compatibility=="rigid"&&mpTask!=null&&!mpTask.IsCompleted&&!mpRigidCapable)continue;
      if(e.compatibility=="cloth-model"||e.compatibility=="cloth-skin"){
        var manager=LocalCloth();
        if(manager==null||manager.ljx==null||manager.lka==null||manager.ljx.Count==0||manager.ljx.Count!=manager.lka.Count){
-         cosmeticRetryAt[rec.slot]=Time.realtimeSinceStartup+.5f;continue;
+         cosmeticRetryAt[restoreKey]=Time.realtimeSinceStartup+.5f;continue;
        }
      }
      cosmeticRestoring=true;
      try{
        if(!CosmeticIsActive(e)){if(e.compatibility=="rigid")ApplyRigid(e);else if(e.compatibility=="cloth-model"||e.compatibility=="cloth-skin")ApplyClothSkin(e);else ApplySkin(e);}
-       if(CosmeticIsActive(e)){cosmeticAttempts[rec.slot]=-1;mpNextLook=0;mpRigidCaptureAt=0;L.LogInfo("COSMETIC_RESTORED "+rec.slot+" "+rec.name);}
-       else cosmeticAttempts[rec.slot]=tries+1;
-     }catch(Exception ex){cosmeticAttempts[rec.slot]=tries+1;L.LogWarning("COSMETIC_RESTORE_FAILED "+rec.slot+" "+ex.GetType().Name);}
+       if(CosmeticIsActive(e)){cosmeticAttempts[restoreKey]=-1;mpNextLook=0;mpRigidCaptureAt=0;L.LogInfo("COSMETIC_RESTORED "+rec.slot+" "+rec.name);}
+       else cosmeticAttempts[restoreKey]=tries+1;
+     }catch(Exception ex){cosmeticAttempts[restoreKey]=tries+1;L.LogWarning("COSMETIC_RESTORE_FAILED "+rec.slot+" "+ex.GetType().Name);}
      finally{
        cosmeticRestoring=false;
-       cosmeticRetryAt[rec.slot]=Time.realtimeSinceStartup+1;
+       cosmeticRetryAt[restoreKey]=Time.realtimeSinceStartup+1;
        // One costly load per tick, with time measured after decoding.
        cosmeticRestoreAt=Time.realtimeSinceStartup+.08f;
      }

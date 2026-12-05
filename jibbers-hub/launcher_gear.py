@@ -217,6 +217,12 @@ def _model_registry(root: Path, log: Log) -> dict[str, dict]:
     reg: dict[str, dict] = {}
     roots: list[Path] = [root]
     roots.extend(r for r in _CACHE_ROOTS if r.is_dir() and r != root)
+    # A relocated launcher library must participate in parent resolution too.
+    try:
+        import launcher_library
+        cache=launcher_library.cache_root()/'mods'
+        if cache.is_dir() and cache not in roots:roots.append(cache)
+    except (ImportError,OSError,ValueError):pass
     for base in roots:
         try:
             configs = _load_configs(base, lambda _m: None)

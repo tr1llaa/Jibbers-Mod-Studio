@@ -16,6 +16,8 @@
 <Reference Include="UnityEngine.UI"><HintPath>$(BepInExPath)/interop/UnityEngine.UI.dll</HintPath></Reference>
 <Reference Include="UnityEngine.UIModule"><HintPath>$(BepInExPath)/interop/UnityEngine.UIModule.dll</HintPath></Reference>
 <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(BepInExPath)/interop/UnityEngine.TextRenderingModule.dll</HintPath></Reference>
+<Reference Include="fun.jibbers.map-tools"><Aliases>maptools</Aliases><HintPath>$(BepInExPath)/interop/fun.jibbers.map-tools.dll</HintPath></Reference>
+<Reference Include="Newtonsoft.Json"><HintPath>$(BepInExPath)/interop/Newtonsoft.Json.dll</HintPath></Reference>
 </ItemGroup>
 <ItemGroup><EmbeddedResource Include="SkyPresets/*.jpg"><LogicalName>JibbersSky.%(Filename)%(Extension)</LogicalName></EmbeddedResource><EmbeddedResource Include="SkyThumbs/*.jpg"><LogicalName>JibbersSkyThumb.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>
 <ItemGroup><EmbeddedResource Include="UiArt/*.png"><LogicalName>JibbersUI.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>

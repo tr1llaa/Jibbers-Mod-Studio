@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Object=UnityEngine.Object;
 public sealed partial class MenuPlugin {
@@ -36,15 +36,15 @@ public sealed partial class MenuPlugin {
      }
    }catch(Exception ex){L.LogWarning("CLOTH_DIAGNOSTIC "+ex.GetType().Name);}
  }
- static string NativeTopParent()=>installed.TryGetValue("top",out var rec)&&rec.TryGetProperty("cloth_parent",out var p)?p.GetString()??"TShirt":"TShirt";
+ static string NativeTopParent()=>WardrobeNativeParent();
  static void SelectNativeCloth(Entry e){
-   if(mpTask!=null&&!mpTask.IsCompleted){message="Native cloth model changes are singleplayer only.";return;}
+   if(WardrobeTransactionPending){message="A garment change is in progress.";return;}
    if(e.kind=="model"&&string.Equals(NativeTopParent(),e.parent,StringComparison.OrdinalIgnoreCase)){
      message=e.name+" geometry is already equipped. Choose any matching skin to swap live.";return;
    }
    if(!string.Equals(NativeTopParent(),e.parent,StringComparison.OrdinalIgnoreCase)){
      if(e.id<=0||e.choice.Length!=64){message="Garment identity unavailable.";return;}
-     MpGearRestart("cloth-equip",e.id,e.slot,e.choice);return;
+     if(WardrobeNativeEnabled()){WardrobeBeginNative(e);return;}if(mpTask!=null&&!mpTask.IsCompleted){message="Native geometry rebuild is not validated in this profile.";return;}MpGearRestart("cloth-equip",e.id,e.slot,e.choice);return;
    }
    ApplyClothSkin(e);
  }

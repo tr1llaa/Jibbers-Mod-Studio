@@ -4,9 +4,12 @@ MAX_PIECE=1024*1024
 PIECES={'top':(2778,'TShirt',1),'pants':(2775,'Pants',0)}
 def validate_piece(path,slot):
     path=Path(path)
-    if slot not in PIECES or path.is_symlink() or not path.is_file() or path.stat().st_size>MAX_PIECE:raise ValueError('Unsupported cloth file')
+    layers={'top':1,'pants':0,'accessory':0}
+    if slot not in layers or path.is_symlink() or not path.is_file() or path.stat().st_size>MAX_PIECE:raise ValueError('Unsupported cloth file')
     data=json.loads(path.read_text(encoding='utf-8-sig'))
-    if not isinstance(data,dict) or data.get('layer')!=PIECES[slot][2]:raise ValueError('Cloth layer differs from stock slot')
+    if not isinstance(data,dict) or data.get('layer')!=layers[slot]:raise ValueError('Cloth layer differs from stock slot')
+    if slot=='accessory' and 'angle-pins-count' not in data and 'angle-pins' not in data:
+        data['angle-pins-count']=0;data['angle-pins']={}
     for key,limit in [('panels',16),('seams',64),('pins',64),('angle-pins',64)]:
         count=data.get(key+'-count');items=data.get(key)
         if type(count) is not int or not 0<=count<=limit or not isinstance(items,dict) or len(items)!=count or any('item-'+str(i) not in items for i in range(count)):raise ValueError('Invalid '+key+' structure')
