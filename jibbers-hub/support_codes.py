@@ -4,6 +4,8 @@ from urllib.error import HTTPError
 def classify(exc,stage='Launcher'):
     message=str(exc);low=message.lower()
     win=getattr(exc,'winerror',None);err=getattr(exc,'errno',None);http=getattr(exc,'code',None)
+    if 'close jibbers before activating mods' in low:
+        return 'JMS-GAME-02','Jibbers is already running','Close Jibbers before launching another copy or changing installed game files. You can still browse and download content.'
     if win in (112,39) or err==errno.ENOSPC or re.search(r'winerror (112|39)\b',low):
         return 'JMS-DISK-01','Not enough disk space','Free space on the drive containing the Mod Studio profile (usually C:), then retry. Do not delete your maps or save files.'
     if 'game menu failed to load' in low and 'interop' not in low:

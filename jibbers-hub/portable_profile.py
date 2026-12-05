@@ -63,12 +63,12 @@ def install_loader(runtime):
 def prepare(log=print):
     import launcher_profile as lp
     with lp.exclusive():
-        lp.require_closed()
         if lp.STATE.is_file() and (lp.RUNTIME/'Jibbers.exe').is_file():
             try:
                 state=lp.read(lp.STATE)
                 if isinstance(state,dict) and isinstance(state.get('map'),dict):return
             except (OSError,ValueError):pass
+        lp.require_closed()
         incomplete=lp.PROFILE.exists()
         src=os.environ.get('JIBBERS_STUDIO_STEAM')
         if not src and incomplete:

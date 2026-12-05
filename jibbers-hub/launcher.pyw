@@ -7,7 +7,6 @@ from tkinter import ttk,messagebox,simpledialog,filedialog
 import launcher_profile as profile
 import session_browser as browser
 import modio_default,diagnostics
-modio_default.load_default()
 class Launcher:
     def __init__(self,root):
         self.r=root;self.last_error=None;self.menu_watch=None;self.busy=False;self.events=queue.Queue();self.maps={};self.rooms={};self.buttons=[]
@@ -141,10 +140,11 @@ class Launcher:
         self.job(lambda:browser.start_map(str(item['id']),self.log),done=lambda _:self.begin_menu_watch(),stage='Start multiplayer map '+str(item['id']))
     def settings(self):self.layout.show('Settings')
     def key(self):
-        value=simpledialog.askstring('mod.io','Personal API key',show='*',parent=self.r)
-        if value:
-            try:modio_default.save_default(value);self.status.set('Key saved for all updated Mod Studio versions.')
-            except Exception as e:self.show_error(diagnostics.error_report(e,'Save mod.io API key'))
+        if self.busy:return
+        import key_setup
+        if key_setup.setup(self.r,required=False):
+            self.status.set('Personal mod.io API key verified and saved.')
+            self.reload_maps(True)
     def view_last_error(self):
         try:r=self.last_error or profile.read(diagnostics.LOGS/'last-error.json')
         except (OSError,ValueError):return messagebox.showinfo('Diagnostics','No recorded error yet.')
@@ -158,4 +158,10 @@ class Launcher:
         if self.busy:messagebox.showinfo('Working','An operation is in progress.',parent=self.r)
         else:self.r.destroy()
 if __name__=='__main__':
-    root=tk.Tk();Launcher(root);root.mainloop()
+    import key_setup
+    root=tk.Tk();root.withdraw()
+    existing=os.environ.get('JIBBERS_MODIO_KEY') if modio_default.load_default() else None
+    if not key_setup.setup(root,required=True,existing=existing):
+        root.destroy()
+    else:
+        Launcher(root);root.deiconify();root.mainloop()
