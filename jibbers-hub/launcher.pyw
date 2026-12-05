@@ -12,49 +12,10 @@ class Launcher:
     def __init__(self,root):
         self.r=root;self.last_error=None;self.menu_watch=None;self.busy=False;self.events=queue.Queue();self.maps={};self.rooms={};self.buttons=[]
         self.status=tk.StringVar(value='Preparing game profile...');self.active=tk.StringVar()
-        root.title('Jibbers Mod Studio | Play');root.geometry('940x660');root.minsize(800,570)
-        style=ttk.Style(root);style.theme_use('clam')
-        bg='#111521';fg='#eef0fa';surface='#1d2333';accent='#7060ea'
-        root.configure(bg=bg)
-        style.configure('.',background=bg,foreground=fg,font=('Segoe UI',10))
-        style.configure('TButton',background=surface,foreground=fg,padding=8,bordercolor='#30394f',lightcolor=surface,darkcolor=surface)
-        style.configure('TEntry',fieldbackground=surface,foreground=fg,insertcolor=fg,bordercolor='#30394f',lightcolor=surface,darkcolor=surface,padding=6)
-        style.configure('TNotebook',bordercolor='#30394f',lightcolor=bg,darkcolor=bg)
-        style.map('TButton',background=[('active',accent)],foreground=[('disabled','#8891aa')])
-        style.configure('Accent.TButton',background=accent,foreground='white')
-        style.configure('Treeview',background=surface,fieldbackground=surface,foreground=fg,rowheight=33,borderwidth=0,bordercolor='#30394f',lightcolor=surface,darkcolor=surface)
-        style.configure('Treeview.Heading',background=bg,foreground='#a8b2ca',padding=6,bordercolor='#30394f',lightcolor=bg,darkcolor=bg)
-        style.map('Treeview',background=[('selected','#5144a1')])
-        style.configure('TNotebook.Tab',padding=(20,10))
-        style.map('TNotebook.Tab',background=[('selected',accent)])
-        outer=ttk.Frame(root,padding=20);outer.pack(fill='both',expand=True)
-        header=ttk.Frame(outer);header.pack(fill='x')
-        ttk.Label(header,text='JIBBERS / MOD STUDIO',font=('Segoe UI',22,'bold')).pack(side='left')
-        self.button(header,'Settings',self.settings).pack(side='right')
-        ttk.Label(outer,text='Choose a mountain. Ride solo or join friends.').pack(anchor='w',pady=(4,8))
-        ttk.Label(outer,textvariable=self.active,foreground='#b6aaff').pack(anchor='w',pady=(0,14))
-        self.tabs=ttk.Notebook(outer);self.tabs.pack(fill='both',expand=True)
-        solo=ttk.Frame(self.tabs,padding=12);multi=ttk.Frame(self.tabs,padding=12)
-        self.tabs.add(solo,text='PLAY SOLO');self.tabs.add(multi,text='MULTIPLAYER SESSIONS')
-        self.query=tk.StringVar();search=ttk.Frame(solo);search.pack(fill='x',pady=(0,8))
-        ttk.Label(search,text='Search mountains').pack(side='left',padx=(0,8))
-        ttk.Entry(search,textvariable=self.query).pack(side='left',fill='x',expand=True)
-        self.map_items=[];self.query.trace_add('write',lambda *_:self.render_maps())
-        self.map_tree=self.tree(solo,[('name','Mountain',500),('installed','Download',170)])
-        self.room_tree=self.tree(multi,[('name','Mountain / session',480),('population','Riders',100),('version','Map version',120)])
-        row=ttk.Frame(solo);row.pack(side='bottom',fill='x',pady=(12,0),before=self.map_tree.master)
-        self.button(row,'Refresh maps',lambda:self.reload_maps(True)).pack(side='left')
-        self.button(row,'Play solo',self.play_solo,True).pack(side='right')
-        self.button(row,'Start multiplayer',self.start_room).pack(side='right',padx=8)
-        row=ttk.Frame(multi);row.pack(side='bottom',fill='x',pady=(10,0),before=self.room_tree.master)
-        self.button(row,'Refresh sessions',self.reload_rooms).pack(side='left')
-        self.button(row,'Join selected session',self.join,True).pack(side='right')
-        ttk.Label(multi,text='Missing maps download automatically. Matching map versions are required.',wraplength=800).pack(side='bottom',anchor='w',before=self.room_tree.master)
-        footer=ttk.Frame(outer);footer.pack(side='bottom',fill='x',before=self.tabs)
-        ttk.Separator(footer).pack(fill='x',pady=(12,8))
-        ttk.Label(footer,textvariable=self.status,wraplength=850).pack(anchor='w')
-        ttk.Label(footer,text='Skins, clothing and equipment: open F8 inside the game.',foreground='#9ba6bd').pack(anchor='w',pady=(6,0))
-        self.tabs.bind('<<NotebookTabChanged>>',self.tab_changed);root.protocol('WM_DELETE_WINDOW',self.close)
+        self.map_items=[]
+        from launcher_layout import HybridLayout
+        self.layout=HybridLayout(self)
+        root.protocol('WM_DELETE_WINDOW',self.close)
         root.report_callback_exception=self.callback_error;root.after(100,self.drain);self.job(lambda:profile.prepare(self.log),lambda _:self.reload_maps(),stage='Prepare game profile')
     def tree(self,parent,columns):
         frame=ttk.Frame(parent);frame.pack(fill='both',expand=True)
@@ -138,7 +99,7 @@ class Launcher:
         ttk.Button(buttons,text='Export diagnostics',command=self.export).pack(side='left',padx=8)
         ttk.Button(buttons,text='Close',command=w.destroy).pack(side='right')
     def tab_changed(self,_):
-        if not self.busy and self.tabs.index('current')==1:self.reload_rooms()
+        if not self.busy and self.layout.page=='Multiplayer':self.reload_rooms()
     def reload_maps(self,refresh=False):
         def show(items):
             self.map_items=items;self.render_maps();self.status.set('Choose a mountain to play.')
@@ -154,6 +115,8 @@ class Launcher:
             state='Installed' if str(item['id'])==active else 'Ready' if item['downloaded'] else 'Download on play'
             key=self.map_tree.insert('','end',values=(item['name'],state));self.maps[key]=item
             if str(item['id'])==desired:self.map_tree.selection_set(key)
+        if not self.map_tree.selection() and self.maps:self.map_tree.selection_set(next(iter(self.maps)))
+        self.layout.map_changed()
     def reload_rooms(self):
         def show(items):
             self.room_tree.delete(*self.room_tree.get_children());self.rooms={}
@@ -174,16 +137,9 @@ class Launcher:
         self.job(lambda:browser.launch_map(room['map_id'],room,self.log),done=lambda _:self.begin_menu_watch(),stage='Join multiplayer map '+str(room['map_id']))
     def start_room(self):
         item=self.selected_map()
-        if not item:return self.status.set('Choose a mountain on the Play Solo tab first.')
+        if not item:return self.status.set('Choose a mountain on the Mountains page first.')
         self.job(lambda:browser.start_map(str(item['id']),self.log),done=lambda _:self.begin_menu_watch(),stage='Start multiplayer map '+str(item['id']))
-    def settings(self):
-        w=tk.Toplevel(self.r);w.title('Settings');w.configure(bg='#111521');w.transient(self.r)
-        ttk.Label(w,text='Public multiplayer: no access code required').pack(fill='x',padx=16,pady=8)
-        ttk.Button(w,text='Set shared mod.io API key',command=self.key).pack(fill='x',padx=16,pady=8)
-        ttk.Button(w,text='Export diagnostics',command=self.export).pack(fill='x',padx=16,pady=8)
-        ttk.Button(w,text='View last error',command=self.view_last_error).pack(fill='x',padx=16,pady=8)
-        ttk.Button(w,text='Open logs folder',command=self.open_logs).pack(fill='x',padx=16,pady=8)
-        ttk.Button(w,text='Close',command=w.destroy).pack(fill='x',padx=16,pady=8)
+    def settings(self):self.layout.show('Settings')
     def key(self):
         value=simpledialog.askstring('mod.io','Personal API key',show='*',parent=self.r)
         if value:
