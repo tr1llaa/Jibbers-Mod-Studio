@@ -205,7 +205,14 @@ public sealed partial class MenuPlugin {
        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(5000);
        await MpTransmit(ssl,visual,deadline.Token);await MpReceiveSnapshot(reader,deadline.Token);await Task.Delay(65,ct);
      }
-   }catch(OperationCanceledException){if(!ct.IsCancellationRequested){L.LogWarning("MP_TIMEOUT "+stage);lock(mpLock)mpStatus="Timed out / "+stage;}}catch(Exception e){L.LogWarning("MP_CONNECTION_ERROR "+stage+" "+e.GetType().Name);lock(mpLock)mpStatus="Connection failed / "+stage;}
+    }catch(OperationCanceledException){if(!ct.IsCancellationRequested){L.LogWarning("JMS-MP-01 MP_TIMEOUT stage="+stage+"; retry or export diagnostics");lock(mpLock)mpStatus="JMS-MP-01 Timeout / "+stage+" - retry";}}
+   catch(Exception e){
+     string code=stage=="tls"?"JMS-MP-02":stage=="join"?"JMS-MP-03":stage=="configuration"?"JMS-MP-04":"JMS-MP-05";
+     // Export diagnostics redacts local paths and credentials. Avoid printing
+     // network payloads or session keys; exception details only.
+     L.LogWarning(code+" MP_CONNECTION_ERROR stage="+stage+" type="+e.GetType().Name+" detail="+e.Message+" stack="+e.StackTrace);
+     lock(mpLock)mpStatus=code+" Failed / "+stage+" - export diagnostics";
+   }
    finally{lock(mpLock){mpSportCapable=false;mpRigidCapable=false;mpClothSession=null;mpConnectedHash=null;mpPeers=Array.Empty<Peer>();if(mpStatus=="Connected"||mpStatus=="Connecting")mpStatus="Disconnected";}L.LogInfo("MP_DISCONNECTED");}
  }
  static double mpPerfNext;

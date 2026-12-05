@@ -61,7 +61,7 @@ def store_job(action,mid=None):
             message='Download complete. Open Skins to view variants and compatibility, or Maps for mountains.'+notes
         lp.atomic(JOB,{'status':'complete','message':message})
     except Exception as exc:
-        lp.atomic(JOB,{'status':'failed','message':ll._sanitize(exc)})
+        lp.atomic(JOB,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'In-game bridge')})
         return False
     return True
 def acquire_model_dependencies(mid):
@@ -235,7 +235,7 @@ def switch(mid):
         export()
         lp.atomic(STATUS,{'status':'complete','map':item['name'],'message':result})
     except Exception as exc:
-        lp.atomic(STATUS,{'status':'failed','map':item['name'],'message':str(exc)})
+        lp.atomic(STATUS,{'status':'failed','map':item['name'],'message':__import__('diagnostics').bridge_error(exc,'Switch map')})
         print(traceback.format_exc(),flush=True)
     finally:
         if not lp.PENDING.exists():
@@ -247,7 +247,7 @@ def browse_sessions():
         rows=sb.sessions()
         lp.atomic(ROOT/'sessions.json',{'rooms':rows,'status':'complete','message':f'{len(rows)} active sessions'})
     except Exception as exc:
-        lp.atomic(ROOT/'sessions.json',{'rooms':[],'status':'failed','message':ll._sanitize(exc)})
+        lp.atomic(ROOT/'sessions.json',{'rooms':[],'status':'failed','message':__import__('diagnostics').bridge_error(exc,'In-game bridge')})
 def join_session(mid,digest):
     import session_browser as sb
     status=ROOT/'session-join.json'
@@ -269,7 +269,7 @@ def join_session(mid,digest):
         try:lp.launch()
         except BaseException:sb.AUTO.unlink(missing_ok=True);raise
     except Exception as exc:
-        lp.atomic(status,{'status':'failed','message':ll._sanitize(exc)})
+        lp.atomic(status,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'In-game bridge')})
 def gear_restart(action,mid,slot='',digest='',variant=''):
     import session_browser as sb
     status=ROOT/'session-join.json'
@@ -318,7 +318,7 @@ def gear_restart(action,mid,slot='',digest='',variant=''):
             else:result=(lp.deactivate if action=='deactivate' else lp.reactivate)(slot,mid)
             lp.atomic(status,{'status':'complete','message':result})
         except Exception as exc:
-            lp.atomic(status,{'status':'failed','message':ll._sanitize(exc)})
+            lp.atomic(status,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'In-game bridge')})
         if not lp.PENDING.exists():
             if digest:
                 current=lp.read(lp.STATE)['map'];room=sb.validate(dict(map_id=str(current['id']),map=digest,map_name=current['name']))
@@ -327,7 +327,7 @@ def gear_restart(action,mid,slot='',digest='',variant=''):
             try:lp.launch()
             except BaseException:sb.AUTO.unlink(missing_ok=True);raise
     except Exception as exc:
-        lp.atomic(status,{'status':'failed','message':ll._sanitize(exc)})
+        lp.atomic(status,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'In-game bridge')})
 def resolve_peer_skin(slot,mid,digest):
     import hashlib,re,shutil
     from PIL import Image
@@ -481,16 +481,20 @@ def resolve_peer_rigid(slot,mid,parent,digest,skinmid,skinsha):
 if __name__=='__main__':
     if len(sys.argv)==8 and sys.argv[1]=='resolve-peer-rigid':
         try:resolve_peer_rigid(*sys.argv[2:])
-        except Exception:sys.exit(1)
+        except Exception as exc:
+            __import__('diagnostics').error_report(exc,'Remote asset: '+sys.argv[1]);sys.exit(1)
     elif len(sys.argv)==6 and sys.argv[1]=='resolve-peer-garment':
         try:resolve_peer_garment(*sys.argv[2:])
-        except Exception:sys.exit(1)
+        except Exception as exc:
+            __import__('diagnostics').error_report(exc,'Remote asset: '+sys.argv[1]);sys.exit(1)
     elif len(sys.argv)==3 and sys.argv[1]=='resolve-stock-skin':
         try:resolve_stock_skin(sys.argv[2])
-        except Exception:sys.exit(1)
+        except Exception as exc:
+            __import__('diagnostics').error_report(exc,'Remote asset: '+sys.argv[1]);sys.exit(1)
     elif len(sys.argv)==5 and sys.argv[1]=='resolve-peer-skin':
         try:resolve_peer_skin(*sys.argv[2:])
-        except Exception:sys.exit(1)
+        except Exception as exc:
+            __import__('diagnostics').error_report(exc,'Remote asset: '+sys.argv[1]);sys.exit(1)
     elif len(sys.argv)==2 and sys.argv[1]=='export':
         r=export();print('exported',len(r),'items')
     elif len(sys.argv)==2 and sys.argv[1]=='sessions':

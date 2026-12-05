@@ -1,4 +1,4 @@
-JIBBERS MOD STUDIO v0.4.15 - PUBLIC MULTIPLAYER
+JIBBERS MOD STUDIO v0.4.16 - PUBLIC MULTIPLAYER
 1. Install the compatible Jibbers Demo through Steam.
 2. Extract this entire ZIP into a new folder. Do not run from inside the ZIP.
 3. Close any previous Jibbers game and launcher. Run Start Mod Studio.cmd.
@@ -26,3 +26,6 @@ Map download hotfix: approved maps with missing mod.io MD5 can download using of
 
 
 Stage 4: staggered avatar reconstruction and experimental native ski/board mesh synchronisation. Both players need the updated client. Existing map fixes retained.
+
+
+Diagnostics: Settings > View last error, Open logs folder, or Export diagnostics. Error dialogs include support codes and copyable technical details. Reports remain local unless you choose to share them; review before sharing. Existing launchers update automatically, but a broken old startup bootstrap may need the separate repair ZIP.
