@@ -29,3 +29,7 @@ runtime/
 pylibs/
 python/
 dependency-cache/
+
+/runtime-data/
+/test-app/
+/parity-input.ps1

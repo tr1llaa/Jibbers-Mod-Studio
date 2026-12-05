@@ -69,6 +69,7 @@ public sealed partial class MenuPlugin {
    if(placerObjects.Count>0){message="Undo test objects before joining multiplayer.";return;}
    if(lastScene!=3){message="Load a map first.";return;}
    if(mpTask!=null&&!mpTask.IsCompleted)return;
+   if(!TweakRestoreAll()){message="Restore physics or restart before multiplayer.";return;}
    mpPoseLogged=false;mpCancel=new CancellationTokenSource();
    lock(mpLock){mpStatus="Connecting";mpPeers=Array.Empty<Peer>();}
    mpTask=Task.Run(()=>MpConnect(mpCancel.Token,expected));

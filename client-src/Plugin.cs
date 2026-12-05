@@ -85,7 +85,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   for(int i=0;i<6;i++){tabbg[i]=Box(panel.transform,"Tab",22+i*160,98,152,43,card);tabs[i]=Label(tabbg[i].transform,"Title",ns[i],0,0,152,43,17,white,TextAnchor.MiddleCenter);}
   for(int i=0;i<9;i++){rowbg[i]=Box(panel.transform,"Row",22,156+i*47,696,42,card);rows[i]=Label(rowbg[i].transform,"Title","",13,0,670,42,18,white);rowStatus[i]=Label(rowbg[i].transform,"State","",519,0,183,39,14,green,TextAnchor.MiddleRight);}
   footer=Label(panel.transform,"Footer","",24,682,952,65,17,muted);
-  CreateBrowser();CreateMouseControls();LoadCatalog();LoadStore();CreateHint();Refresh();panel.SetActive(open);L.LogInfo("MENU_CANVAS_OK");
+  CreateBrowser();CreateMouseControls();CreateTweakSliders();LoadCatalog();LoadStore();CreateHint();Refresh();panel.SetActive(open);L.LogInfo("MENU_CANVAS_OK");
  }
  static void LoadCatalog(){
   try{var c=JsonSerializer.Deserialize<Catalog>(File.ReadAllText(Path.Combine(Root,"catalog.json")));entries=c?.entries??new();installed=c?.loadout??new();if(c!=null&&c.loadout.TryGetValue("map",out var map)&&map.TryGetProperty("name",out var n))currentMap=n.GetString()??"Unknown";message=$"{entries.Count} local library items • cosmetics save automatically.";}catch(Exception e){message="Catalog unavailable: "+e.Message;L.LogError(e);}
@@ -99,13 +99,15 @@ public sealed partial class MenuPlugin : BasePlugin {
    foreach(var e in entries.Where(e=>e.kind=="map")){var x=e;Add((e.name==currentMap?"ACTIVE  /  ":"MAP  /  ")+e.name,()=>SwitchMap(x));}
    Add("REFRESH  /  local library",()=>{LoadCatalog();Refresh();});
   }else if(tab==2){
+   if(tweakCategory<0){
    Add($"TIME SCALE       {speed:0.00}x    [−]",()=>SetSpeed(speed-.15f));
    Add($"TIME SCALE       {speed:0.00}x    [+]",()=>SetSpeed(speed+.15f));
    Add($"GRAVITY             {gravity:0.00}x    [−]",()=>SetGravity(gravity-.20f));
    Add($"GRAVITY             {gravity:0.00}x    [+]",()=>SetGravity(gravity+.20f));
    Add("RESET  /  restore original physics",ResetPhysics);
+   }
    TweakRows();
-   DayNightRows();
+   if(tweakCategory<0)DayNightRows();
   }else if(tab==3){BuildCategorizedStore();
   }else if(tab==4){MpRows();
   }else{
@@ -125,17 +127,18 @@ public sealed partial class MenuPlugin : BasePlugin {
  }
  static void PaintRows(){
   for(int i=0;i<9;i++){int k=scroll+i;rowbg[i].gameObject.SetActive(k<labels.Count);if(k<labels.Count){rowbg[i].color=k==index?new Color(.20f,.18f,.34f,1):card;rows[i].text=(k==index?">  ":"    ")+labels[k];rowStatus[i].text=statuses[k];rowStatus[i].color=statuses[k].StartsWith("ACTIVE")?green:statuses[k]=="DOWNLOADED"?blue:muted;}}
-  PaintScroll();
+  PaintScroll();PaintTweakSliders();
   desc!.text=$"PRIVATE RUNTIME    /    {currentMap}    /    {new[]{"GEAR","MAP LIBRARY","SIMULATION","MOD.IO STORE","MULTIPLAYER","TOOLS"}[tab]}";
   footer!.text=$"{message}\nMouse wheel / scrollbar / page buttons  |  F8 close  |  Arrow keys optional   |   {Math.Min(index+1,labels.Count)}/{labels.Count}";
  }
- static void Tab(int v){draggingScroll=false;tab=(v+6)%6;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key in launcher Settings, then refresh.";}Refresh();}
- static void Toggle(){draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(panel!=null)panel.SetActive(open);if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
+ static void Tab(int v){draggingScroll=false;tweakDrag=null;tweakCategory=-1;tab=(v+6)%6;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key in launcher Settings, then refresh.";}Refresh();}
+ static void Toggle(){tweakDrag=null;draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(panel!=null)panel.SetActive(open);if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
  static void InvokeRow(){if(index<0||index>=actions.Count)return;try{actions[index]();}catch(Exception e){message="Failed: "+e.Message;L.LogError(e);}Refresh();}
  static void Click(IntPtr wnd){
   if(!MenuPoint(wnd,out float x,out float y))return;
   if(MouseControlClick(x,y))return;
   if(x>=22&&x<978&&y>=98&&y<141){Tab(Math.Clamp((int)((x-22)/160),0,5));return;}
+  if(TweakClick(x,y))return;
   if(BrowseClick(x,y))return;
   float start=IsBrowse?268:156, step=IsBrowse?43:51;
   if(x>=(IsBrowse?266:22)&&x<950&&y>=start&&y<start+9*step){int r=(int)((y-start)/step);if(r<9&&scroll+r<labels.Count){index=scroll+r;InvokeRow();}}
@@ -146,12 +149,12 @@ public sealed partial class MenuPlugin : BasePlugin {
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
    ScaleMenu();UpdateGravityState();
    StoreTick();SceneTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
-   if(pid!=(uint)Environment.ProcessId){draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
+   if(pid!=(uint)Environment.ProcessId){tweakDrag=null;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    if(Press(0x77)){if(placerArmed)PlacerExit();Toggle();inputAfter=Time.realtimeSinceStartup+.35f;L.LogInfo("MENU_TOGGLE "+open);}
    if(!open){if(placerArmed){PlacerTick();return;}foreach(var k in new[]{0x25,0x27,0x26,0x28,0x0D,0x01})Press(k);return;}
    if(Time.realtimeSinceStartup<inputAfter)return;
    if(IsBrowse&&searching){if(Press(0x01)){searching=false;Click(wnd);Refresh();return;}if(SearchTick())return;}else if(IsBrowse)SearchTick();
-   if(MpNameTick())return; MouseScrollTick(wnd);
+   if(MpNameTick())return; if(TweakDragTick(wnd))return; MouseScrollTick(wnd);
    if(IsBrowse&&Press(0xDB))SelectCategory((Category+(tab==0?12:13))%(tab==0?13:14));
    if(IsBrowse&&Press(0xDD))SelectCategory((Category+1)%(tab==0?13:14));
    if(Press(0x21)){index=Math.Max(0,index-9);Refresh();}
@@ -181,7 +184,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   for(int i=0;i<3;i++)g[i]=origG[i]*gravity;
   message=$"MuJoCo gravity: {gravity:0.00}x (session only).";L.LogInfo($"MENU_GRAVITY {g[0]} {g[1]} {g[2]}");
  }
- static void ResetPhysics(){SetSpeed(speedBase);SetGravity(1);message="Original physics restored.";L.LogInfo("MENU_PHYSICS_RESET");}
+ static void ResetPhysics(){SetSpeed(speedBase);SetGravity(1);TweakRestoreAll();message="Original physics restored.";L.LogInfo("MENU_PHYSICS_RESET");}
  static void ResetSkin(string slot){
   if(slot=="top")ResetClothArt();
   RigidReset(slot);
