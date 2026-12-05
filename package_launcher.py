@@ -3,11 +3,12 @@ from pathlib import Path
 import json,shutil,zipfile,hashlib
 root=Path(__file__).resolve().parent
 base=root.parent/'multiplayer-network-work/release-0.4.19/payload'
-out=root.parent/'launcher-redesign-0.4.20'
+out=root.parent/'launcher-redesign-0.4.20-tested'
 stage=out/'payload'
 assert not stage.exists(), 'Use a fresh staging folder'
 out.mkdir(exist_ok=True)
 shutil.copytree(base,stage,ignore=shutil.ignore_patterns('__pycache__','*.pyc'))
+shutil.copy2(root/'bootstrap.pyw',stage/'bootstrap.pyw')
 app=stage/'versions/0.4.20'
 (stage/'versions/0.4.19').rename(app)
 for name in ('launcher.pyw','launcher_layout.py'):

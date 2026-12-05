@@ -105,6 +105,19 @@ def update(base,home,manifest,archive,public_key,validate=check_app):
         dest.rename(target)
     atomic(state,{'version':m['version'],'previous':old})
     return True
+def adopt_bundled(base,home,config,validate=check_app):
+    """An installer may lay down a newer bundled version while retaining old state."""
+    state=base/'beta-active.json'
+    old=json.loads(state.read_text())['version']
+    new=config['initial_version']
+    if version(new)<=version(old):return False
+    app=base/'versions'/new
+    if json.loads((app/'version.json').read_text())['version']!=new:
+        raise ValueError('Bundled version mismatch')
+    validate(app,home,base)
+    atomic(state,{'version':new,'previous':old})
+    return True
+
 def game_running():
     # Process names are ASCII; avoid locale-dependent tasklist text decoding.
     r=subprocess.run(['tasklist','/FI','IMAGENAME eq Jibbers.exe','/FO','CSV','/NH'],capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
@@ -122,6 +135,10 @@ def main():
     state=BASE/'beta-active.json';config=json.loads((BASE/'release-config.json').read_text())
     if not state.exists():atomic(state,{'version':config['initial_version']})
     try:
+        if not game_running():
+            try:adopt_bundled(BASE,home,config)
+            except Exception as ex:
+                (home/'bundled-update-error.txt').write_text(str(ex),encoding='utf8')
         if config.get('feed') and not game_running():
             try:
                 raw=get(config['feed'],100000);m=verify_envelope(raw,config['public_key'])
