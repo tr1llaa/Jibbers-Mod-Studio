@@ -148,7 +148,7 @@ public sealed partial class MenuPlugin : BasePlugin {
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
    ScaleMenu();UpdateGravityState();
    StoreTick();SceneTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
-   if(pid!=(uint)Environment.ProcessId){f3Drag=null;hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
+   if(pid!=(uint)Environment.ProcessId){Press(1);f3Drag=null;hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    bool f3Pressed=Press(0x72),f8Pressed=Press(0x77);
    if(f3Open&&lastScene!=3)F3Close();
    if(f3Pressed){F3Toggle();return;}
@@ -156,9 +156,9 @@ public sealed partial class MenuPlugin : BasePlugin {
    if(f3Open){F3Tick(wnd);return;}
 
    if(!open){if(placerArmed){PlacerTick();return;}foreach(var k in new[]{0x25,0x27,0x26,0x28,0x0D,0x01})Press(k);return;}
-   if(Time.realtimeSinceStartup<inputAfter)return;
+   if(Time.realtimeSinceStartup<inputAfter){Press(1);return;}
    if(IsBrowse&&searching){if(Press(0x01)){searching=false;Click(wnd);Refresh();return;}if(SearchTick())return;}else if(IsBrowse)SearchTick();
-   if(MpNameTick())return;if(HybridGallery){if(Press(0x01))Click(wnd);if(Press(0x1B)){skyPage=false;Refresh();}return;} HybridDragTick(wnd); if(hybridDrag>=0)return; MouseScrollTick(wnd);
+   if(MpNameTick())return;if(HybridGallery){if(Press(0x01))Click(wnd);if(Press(0x1B)){skyPage=false;Refresh();}return;} if(hybridDrag>=0){HybridDragTick(wnd);return;} MouseScrollTick(wnd);
    if(IsBrowse&&Press(0xDB))SelectCategory((Category+(tab==0?12:13))%(tab==0?13:14));
    if(IsBrowse&&Press(0xDD))SelectCategory((Category+1)%(tab==0?13:14));
    if(Press(0x21)){index=Math.Max(0,index-9);Refresh();}

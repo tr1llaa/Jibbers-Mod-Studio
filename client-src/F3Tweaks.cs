@@ -33,12 +33,12 @@ public sealed partial class MenuPlugin {
   f3Page!.text=$"{f3Offset+1}–{Math.Min(f3Offset+12,group.fields.Length)} of {group.fields.Length}";
   for(int i=0;i<12;i++){int n=f3Offset+i;bool show=n<group.fields.Length;f3Rows[i].gameObject.SetActive(show);if(!show)continue;
    var f=new TweakField(group.group,group.fields[n]);f3Names[i].text=TweakTitle(f.Name);bool ready=TweakRead(f,out var b,out var value)&&b!=null&&value!=null;bool slider=ready&&value is float;
-   f3Tracks[i].gameObject.SetActive(slider);f3Fills[i].gameObject.SetActive(slider);f3Thumbs[i].gameObject.SetActive(slider);f3Values[i].color=TweakEditable?white:muted;
+   f3Tracks[i].gameObject.SetActive(slider);f3Fills[i].gameObject.SetActive(slider);f3Thumbs[i].gameObject.SetActive(slider);f3Values[i].color=TweakEditable?white:muted;f3Fills[i].color=TweakEditable?accent:muted;f3Thumbs[i].color=TweakEditable?white:muted;
    if(!ready){f3Values[i].text="UNAVAILABLE";continue;}
    if(value is float v){var r=TweakRange(f,(float)b!.Baseline);float q=Mathf.Clamp01((v-r.lo)/(r.hi-r.lo));Position(f3Fills[i].rectTransform,F3SliderX,17,Math.Max(1,q*F3SliderWidth),6);Position(f3Thumbs[i].rectTransform,F3SliderX+q*F3SliderWidth-6,10,12,20);f3Values[i].text=v.ToString("0.######",CultureInfo.InvariantCulture);}
    else f3Values[i].text="< "+(value is bool on?(on?"ON":"OFF"):value!.ToString())+" >";
   }
-  f3Footer!.text=(TweakEditable?f3Notice:"Read-only during multiplayer.")+"\nF3 close  |  F8 Mod Studio  |  Session presets  |  Experimental slider ranges";
+  f3Footer!.text=(TweakEditable?f3Notice:"Physics locked during multiplayer. Leave your session to edit.")+"\nF3 close  |  F8 Mod Studio  |  Session presets  |  Experimental slider ranges";
  }
  static void F3Close(){if(!f3Open)return;f3Open=false;f3Drag=null;f3Panel?.SetActive(false);Cursor.lockState=f3OldLock;Cursor.visible=f3OldCursor;L.LogInfo("F3_TWEAKS_CLOSE");}
  static void F3Toggle(){if(f3Open){F3Close();return;}if(lastScene!=3)return;if(placerArmed)PlacerExit();if(open)Toggle();if(f3Panel==null)CreateF3();f3OldCursor=Cursor.visible;f3OldLock=Cursor.lockState;f3Open=true;f3InputAfter=Time.realtimeSinceStartup+.2f;f3Panel!.SetActive(true);Cursor.lockState=CursorLockMode.None;Cursor.visible=true;F3Paint();L.LogInfo("F3_TWEAKS_OPEN");}
@@ -49,7 +49,7 @@ public sealed partial class MenuPlugin {
   if(y>=85&&y<119){if(!TweakEditable)return;if(x>=260&&x<300)F3Action(()=>TweakSelectPreset(-1));else if(x>=510&&x<550)F3Action(()=>TweakSelectPreset(1));else if(x>=560&&x<680)F3Action(TweakNewPreset);else if(x>=690&&x<810)F3Action(TweakRestore);return;}
   if(x>=22&&x<242&&y>=132&&y<132+ParityGroups.Length*34){f3Group=(int)((y-132)/34);f3Offset=0;f3Notice="Select a parameter.";F3Paint();return;}
   if(y>=656&&y<684){if(x>=260&&x<380)f3Offset-=12;else if(x>=858&&x<978)f3Offset+=12;F3Paint();return;}
-  if(!TweakEditable||x<F3ListX||x>=978||y<F3ListY||y>=F3ListY+12*F3RowStep)return;
+  if(!TweakEditable){F3Paint();return;}if(x<F3ListX||x>=978||y<F3ListY||y>=F3ListY+12*F3RowStep)return;
   var g=ParityGroups[f3Group];int i=f3Offset+(int)((y-F3ListY)/F3RowStep);if(i>=g.fields.Length)return;var f=new TweakField(g.group,g.fields[i]);if(!TweakRead(f,out _,out var v)||v==null)return;
   if(v is float){if(x>=F3ListX+F3SliderX-8&&x<=F3ListX+F3SliderX+F3SliderWidth+8){f3Drag=f;f3WriteAfter=0;F3DragAt(x);}}
   else if(x>=F3ListX+590)F3Action(()=>TweakCycle(f,x<F3ListX+650?-1:1));
@@ -57,7 +57,7 @@ public sealed partial class MenuPlugin {
  static bool F3Point(IntPtr wnd,out float x,out float y){bool ok=MenuPoint(wnd,out x,out y);x+=110;return ok;}
  static void F3Reposition(){if(f3Panel!=null)Position(f3Panel.GetComponent<RectTransform>(),panelX-110,panelY,1000,760);}
  static void F3Tick(IntPtr wnd){if(lastScene!=3){F3Close();return;}if(Time.realtimeSinceStartup<f3InputAfter){Press(1);return;}
-  if(f3Drag!=null){if(!TweakEditable)f3Drag=null;else if((GetAsyncKeyState(1)&0x8000)==0){if(F3Point(wnd,out float finalX,out _)){f3WriteAfter=0;F3DragAt(finalX);}f3Drag=null;}else if(F3Point(wnd,out float dx,out _))F3DragAt(dx);return;}
+  if(f3Drag!=null){Press(1);if(!TweakEditable){f3Drag=null;F3Paint();}else if(!Held(1)){if(F3Point(wnd,out float finalX,out _)){f3WriteAfter=0;F3DragAt(finalX);}f3Drag=null;}else if(F3Point(wnd,out float dx,out _))F3DragAt(dx);return;}
   if(F3Point(wnd,out float x,out float y)){if(Press(1))F3Click(x,y);if(f3Open&&x>=F3ListX&&x<978&&y>=F3ListY&&y<648){try{float delta=Input.mouseScrollDelta.y;if(float.IsFinite(delta)&&Math.Abs(delta)>.001f){f3Offset-=Math.Sign(delta)*3;F3Paint();}}catch{}}}else Press(1);
  }
 }
