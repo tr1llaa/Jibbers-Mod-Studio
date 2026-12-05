@@ -22,18 +22,20 @@ public sealed partial class MenuPlugin {
    public bool Rollback,ReturnToBaseline;public int ShapePasses;public WardrobeArt? PantsArt,TopArt;
  }
  static WardrobeChange? wardrobeChange;
- static Entry? wardrobeNativeChoice;
+ static readonly Dictionary<string,Entry> wardrobeNativeChoices=new();
+ static Entry? wardrobeNativeChoice=>wardrobeNativeChoices.GetValueOrDefault("top");
+ static bool WardrobeHasNative(string slot)=>wardrobeNativeChoices.ContainsKey(slot);
+ static int WardrobeLayer(string slot)=>slot=="top"?1:slot=="pants"?0:throw new InvalidOperationException("Unsupported garment slot");
+ sealed class WardrobeBaseline {public cd piece=null!;public int vertices;public string parent="";public WardrobeArt art=null!;}
+ static readonly Dictionary<string,WardrobeBaseline> wardrobeBaselines=new();
  static ClothManager? wardrobeNativeManager;
  static bool wardrobeNativeFault;
  static ClothManager? wardrobeBaselineManager;
  static OutfitEntries? wardrobeBaselineEntries,wardrobeCommittedEntries;
- static WardrobeArt? wardrobeBaselineArt;
- static cd? wardrobeBaselinePiece;
- static string wardrobeBaselineParent="";
- static int wardrobeBaselineVertices;
+
  static bool WardrobeTransactionPending=>wardrobeChange!=null||wardrobeAccessoryPending!=null;
  static void WardrobeToggleNative(){
-   if(WardrobeTransactionPending||wardrobeNativeChoice!=null){message="Restore your starting garment before changing this setting.";return;}
+   if(WardrobeTransactionPending||wardrobeNativeChoices.Count>0){message="Restore your starting garment before changing this setting.";return;}
    var home=Environment.GetEnvironmentVariable("JIBBERS_STUDIO_HOME");if(string.IsNullOrEmpty(home)){message="Profile unavailable.";return;}
    var marker=Path.Combine(home,"work","enable-native-wardrobe-dev");
    if(File.Exists(marker)){File.Delete(marker);message="Experimental live garment switching disabled.";}else{Directory.CreateDirectory(Path.GetDirectoryName(marker)!);File.WriteAllText(marker,"1");message="Experimental live garment switching enabled. Multiplayer appearance is not fully validated.";}
@@ -42,10 +44,10 @@ public sealed partial class MenuPlugin {
    var home=Environment.GetEnvironmentVariable("JIBBERS_STUDIO_HOME");
    return !string.IsNullOrEmpty(home)&&File.Exists(Path.Combine(home,"work","enable-native-wardrobe-dev"));
  }
- static string WardrobeNativeParent()=>wardrobeNativeManager!=null&&wardrobeNativeManager==LocalCloth()&&wardrobeNativeChoice!=null?wardrobeNativeChoice.parent:
-     installed.TryGetValue("top",out var rec)&&rec.TryGetProperty("cloth_parent",out var p)?p.GetString()??"TShirt":"TShirt";
+ static string WardrobeNativeParent(string slot="top")=>wardrobeNativeManager!=null&&wardrobeNativeManager==LocalCloth()&&wardrobeNativeChoices.TryGetValue(slot,out var active)?active.parent:
+     installed.TryGetValue(slot,out var rec)&&rec.TryGetProperty("cloth_parent",out var p)?p.GetString()??(slot=="top"?"TShirt":"Pants"):(slot=="top"?"TShirt":"Pants");
  static byte[] WardrobeReadPiece(Entry e,int? accessoryLayer=null){
-   if(e.slot!=(accessoryLayer.HasValue?"accessory":"top")||e.id<=0||!Guid.TryParse(e.parent,out _)||e.choice.Length!=64||!MpDigest(e.choice))
+   if((accessoryLayer.HasValue?e.slot!="accessory":e.slot is not ("top" or "pants"))||e.id<=0||!Guid.TryParse(e.parent,out _)||e.choice.Length!=64||!MpDigest(e.choice))
      throw new InvalidDataException("Invalid garment identity");
    var path=Path.GetFullPath(e.geometry);var root=Path.GetFullPath(Path.Combine(Root,"cloth-models"))+Path.DirectorySeparatorChar;
    if(!path.StartsWith(root,StringComparison.OrdinalIgnoreCase)||!File.Exists(path)||new FileInfo(path).Length>1024*1024||
@@ -53,7 +55,7 @@ public sealed partial class MenuPlugin {
    var bytes=File.ReadAllBytes(path);string digest=Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
    if(Path.GetFileNameWithoutExtension(path)!=digest)throw new InvalidDataException("Garment checksum mismatch");
    using var doc=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=20});var j=doc.RootElement;WardrobeValidateJson(j);
-   if(j.GetProperty("layer").GetInt32()!=(accessoryLayer??1))throw new InvalidDataException("Incorrect native cloth layer");
+   if(j.GetProperty("layer").GetInt32()!=(accessoryLayer??WardrobeLayer(e.slot)))throw new InvalidDataException("Incorrect native cloth layer");
    foreach(var pair in new[]{("panels",16),("seams",64),("pins",64),("angle-pins",64)}){
      int n=j.GetProperty(pair.Item1+"-count").GetInt32();
      var items=j.GetProperty(pair.Item1);
@@ -137,7 +139,7 @@ public sealed partial class MenuPlugin {
    foreach(var cloth in manager.ljx){
      if(cloth==null||cloth.lpb==null||cloth.lpd==null||cloth.lpm==null||cloth.lpk==null||cloth.lpd.Length!=cloth.lpk.Length)return 0;
      total+=cloth.lpd.Length;
-     if(cloth.lpb.lpy==1){if(!WardrobePieceMatches(cloth.lpb,expected)||upper!=0)return 0;upper=cloth.lpd.Length;}
+     if(cloth.lpb.lpy==expected.lpy){if(!WardrobePieceMatches(cloth.lpb,expected)||upper!=0)return 0;upper=cloth.lpd.Length;}
    }
    return upper>=10&&total==manager.llg.count&&manager.llg.stride==48?upper:0;
  }
@@ -146,20 +148,22 @@ public sealed partial class MenuPlugin {
    if(!WardrobeNativeEnabled()||wardrobeNativeFault){message="Native live garment rebuild is not enabled in this profile.";return;}
    if(wardrobeChange!=null){message="A garment change is already in progress.";return;}
    if(mpTask!=null&&!mpTask.IsCompleted&&mpClothSession==null){message="This room has not negotiated garment geometry sync.";return;}
-   if(wardrobeNativeChoice!=null&&selection.geometry.Length==0&&string.Equals(selection.parent,wardrobeBaselineParent,StringComparison.OrdinalIgnoreCase)){WardrobeReturnNative(selection);return;}
+   if(selection.slot is not ("top" or "pants")){message="Unsupported garment slot.";return;}
+   if(selection.slot=="pants"&&mpTask!=null&&!mpTask.IsCompleted){message="Live pants geometry is local-only until validated.";return;}
+   if(WardrobeHasNative(selection.slot)&&selection.geometry.Length==0&&wardrobeBaselines.TryGetValue(selection.slot,out var baseSlot)&&string.Equals(selection.parent,baseSlot.parent,StringComparison.OrdinalIgnoreCase)){WardrobeReturnNative(selection,selection.slot);return;}
    try{
      var e=selection.kind=="model"?entries.FirstOrDefault(x=>x.kind=="skin"&&x.slot==selection.slot&&x.parent==selection.parent&&x.geometry==selection.geometry)??selection:selection;
-     var bytes=WardrobeReadPiece(e);var piece=WardrobeParseNative(bytes);
+     int layer=WardrobeLayer(e.slot);var bytes=WardrobeReadPiece(e);var piece=WardrobeParseNative(bytes);
      var m=LocalCloth()??throw new InvalidOperationException("Native cloth manager not ready");
      var outfit=WardrobeOutfitEntries(m);if(m.ljx==null)throw new InvalidOperationException("Native cloth items unavailable");
-     var upperList=new List<cc>();foreach(var x in m.ljx)if(x!=null&&x.lpb!=null&&x.lpb.lpy==1)upperList.Add(x);var upper=upperList.ToArray();
-     if(upper.Length!=1)throw new InvalidOperationException("Could not uniquely bind current top");
+     var upperList=new List<cc>();foreach(var x in m.ljx)if(x!=null&&x.lpb!=null&&x.lpb.lpy==layer)upperList.Add(x);var upper=upperList.ToArray();
+     if(upper.Length!=1)throw new InvalidOperationException("Could not uniquely bind current garment");
      var old=upper[0].lpb;int oldVertices=WardrobeValidateCloth(m,old);if(oldVertices==0)throw new InvalidOperationException("Original cloth layout not ready");
      for(int i=0;i<outfit.Count;i++){var p=outfit[i];L.LogInfo($"WARDROBE_OUTFIT_RAW i={i} model={p.Item1?.lvg} name={p.Item1?.lvh} layer={p.Item1?.lvv?.lpy} entry={p.Item2?.lzc}");}var originals=WardrobeCloneEntries(outfit);var candidate=new OutfitEntries();int count=0;int expectedVertices=0;
      for(int pairIndex=0;pairIndex<originals.Count;pairIndex++){var pair=originals[pairIndex];
        L.LogInfo($"WARDROBE_OUTFIT_PAIR df={pair.Item1!=null} ef={pair.Item2!=null} id={pair.Item1?.lvg} name={pair.Item1?.lvh} piece={pair.Item1?.lvv!=null} layer={pair.Item1?.lvv?.lpy} efid={pair.Item2?.lzc} efskin={pair.Item2?.lzd}");
-       if(pair.Item1!=null&&pair.Item1.lvv!=null&&pair.Item1.lvv.lpy==1){
-         if(!WardrobePieceMatches(pair.Item1.lvv,old))throw new InvalidOperationException("Native outfit/top binding differs");
+       if(pair.Item1!=null&&pair.Item1.lvv!=null&&pair.Item1.lvv.lpy==layer){
+         if(!WardrobePieceMatches(pair.Item1.lvv,old))throw new InvalidOperationException("Native outfit/garment binding differs");
          var model=WardrobeCopyModel(pair.Item1,piece);model.lvg=e.parent;model.lvh=e.name;
          var trial=ClothManager.blc(model,out bool cached);L.LogInfo($"WARDROBE_DETACHED cached={cached} exists={trial!=null} exact={trial?.lpb==piece} verts={trial?.lpd?.Length} indices={trial?.lpm?.Length} matches={WardrobePieceMatches(trial?.lpb,piece)} size={trial?.lpb?.lpw} panels={trial?.lpb?.lqb?.Count}");
          if(trial==null||!WardrobePieceMatches(trial.lpb,piece)||trial.lpd==null||trial.lpd.Length<10||trial.lpd.Length>12000||
@@ -168,10 +172,16 @@ public sealed partial class MenuPlugin {
          expectedVertices=trial.lpd.Length;var replacement=new OutfitPair();replacement.Item1=model;replacement.Item2=pair.Item2??throw new InvalidOperationException("Missing native outfit skin entry");WardrobeAddPair(candidate,replacement);count++;
        }else WardrobeAddPair(candidate,pair);
      }
-     if(count!=1)throw new InvalidOperationException("Native outfit has no unique top entry");
+     if(count!=1)throw new InvalidOperationException("Native outfit has no unique garment entry");
      var beforeShape=MpCaptureStitchedCloth(MpFindRider()??throw new InvalidOperationException("Rider missing before rebuild"));WardrobeLogShape(beforeShape,"BEFORE");
-     if(wardrobeBaselineManager!=m){wardrobeBaselineShape=beforeShape;wardrobeFitBaseline=WardrobeCaptureShapeFit(m);wardrobeBaselineManager=m;wardrobeBaselineEntries=originals;wardrobeBaselinePiece=old;wardrobeBaselineParent=NativeTopParent();wardrobeBaselineVertices=oldVertices;wardrobeBaselineArt=CaptureWardrobeArt(m,1);}
-     wardrobeChange=new WardrobeChange{Manager=m,Before=originals,After=candidate,Original=old,Candidate=piece,Selection=e,PriorChoice=clothSessionChoice,OriginalMode=m.ljv,BeforeFit=WardrobeCaptureShapeFit(m),BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=oldVertices,ExpectedVertices=expectedVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12};
+     if(wardrobeBaselineManager!=m){
+       wardrobeBaselineShape=beforeShape;wardrobeFitBaseline=WardrobeCaptureShapeFit(m);wardrobeBaselineManager=m;wardrobeBaselineEntries=originals;wardrobeBaselines.Clear();
+       foreach(var slot in new[]{"top","pants"}){
+         int l=WardrobeLayer(slot);cc? current=null;foreach(var x in m.ljx)if(x!=null&&x.lpb?.lpy==l){if(current!=null)throw new InvalidOperationException("Ambiguous baseline garment");current=x;}if(current==null)throw new InvalidOperationException("Missing baseline garment");
+         wardrobeBaselines[slot]=new WardrobeBaseline{piece=current.lpb,vertices=current.lpd.Length,parent=WardrobeNativeParent(slot),art=CaptureWardrobeArt(m,l)};
+       }
+     }
+     wardrobeChange=new WardrobeChange{Manager=m,Before=originals,After=candidate,Original=old,Candidate=piece,Selection=e,PriorChoice=ClothChoice(e.slot),OriginalMode=m.ljv,BeforeFit=WardrobeCaptureShapeFit(m),BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=oldVertices,ExpectedVertices=expectedVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12};
      L.LogInfo($"WARDROBE_NATIVE_REBUILD_BEGIN old={oldVertices} candidate={expectedVertices}");
      WardrobeRebuild(m,candidate);
      message="Rebuilding native garment...";
@@ -181,24 +191,29 @@ public sealed partial class MenuPlugin {
      else message="Garment not changed: "+ex.Message;
    }
  }
- static void WardrobeReturnNative(Entry? selected=null){
+ static void WardrobeReturnNative(Entry? selected=null,string slot="top"){
    if(wardrobeAccessoryActive!=null||wardrobeAccessoryPending!=null){message="Remove the simulated accessory first.";return;}
-   if(!WardrobeNativeEnabled()||wardrobeNativeFault||wardrobeChange!=null||wardrobeNativeChoice==null){message="No live garment to restore.";return;}
+   if(!WardrobeNativeEnabled()||wardrobeNativeFault||wardrobeChange!=null||!WardrobeHasNative(slot)){message="No live garment to restore.";return;}
    if(mpTask!=null&&!mpTask.IsCompleted&&mpClothSession==null){message="This room has not negotiated garment geometry sync.";return;}
    try{
-     var m=LocalCloth();if(m==null||m!=wardrobeBaselineManager||wardrobeBaselineEntries==null||wardrobeBaselinePiece==null)throw new InvalidOperationException("Original garment no longer available");
-     cd? prior=null;foreach(var x in m.ljx)if(x!=null&&x.lpb!=null&&x.lpb.lpy==1){if(prior!=null)throw new InvalidOperationException("Ambiguous top");prior=x.lpb;}
+     int layer=WardrobeLayer(slot);var m=LocalCloth();if(m==null||m!=wardrobeBaselineManager||wardrobeBaselineEntries==null||!wardrobeBaselines.TryGetValue(slot,out var baseline))throw new InvalidOperationException("Original garment no longer available");
+     cd? prior=null;foreach(var x in m.ljx)if(x!=null&&x.lpb!=null&&x.lpb.lpy==layer){if(prior!=null)throw new InvalidOperationException("Ambiguous top");prior=x.lpb;}
      if(prior==null)throw new InvalidOperationException("Current top unavailable");int n=WardrobeValidateCloth(m,prior);if(n==0)throw new InvalidOperationException("Current garment invalid");
-     var before=WardrobeCloneEntries(WardrobeOutfitEntries(m));var after=WardrobeCloneEntries(wardrobeBaselineEntries);
+     var before=WardrobeCloneEntries(WardrobeOutfitEntries(m));var after=new OutfitEntries();OutfitPair? originalPair=null;
+     for(int i=0;i<wardrobeBaselineEntries.Count;i++){var pair=wardrobeBaselineEntries[i];if(pair.Item1?.lvv?.lpy==layer){if(originalPair!=null)throw new InvalidOperationException("Ambiguous starting garment");originalPair=pair;}}
+     if(originalPair==null)throw new InvalidOperationException("Starting garment missing");
+     for(int i=0;i<before.Count;i++){var pair=before[i];WardrobeAddPair(after,pair.Item1?.lvv?.lpy==layer?originalPair:pair);}
      var beforeShape=MpCaptureStitchedCloth(MpFindRider()??throw new InvalidOperationException("Rider missing before restore"));WardrobeLogShape(beforeShape,"BEFORE_RESTORE");
-     wardrobeChange=new WardrobeChange{Manager=m,Before=before,After=after,Original=prior,Candidate=wardrobeBaselinePiece,Selection=selected??new Entry{kind="stock",slot="top",parent=wardrobeBaselineParent,name="Starting garment"},PriorChoice=clothSessionChoice,OriginalMode=m.ljv,BeforeFit=WardrobeCaptureShapeFit(m),BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=n,ExpectedVertices=wardrobeBaselineVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12,ReturnToBaseline=true};
+     wardrobeChange=new WardrobeChange{Manager=m,Before=before,After=after,Original=prior,Candidate=baseline.piece,Selection=selected??new Entry{kind="stock",slot=slot,parent=baseline.parent,name="Starting garment"},PriorChoice=ClothChoice(slot),OriginalMode=m.ljv,BeforeFit=WardrobeCaptureShapeFit(m),BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=n,ExpectedVertices=baseline.vertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12,ReturnToBaseline=true};
      WardrobeRebuild(m,after);message="Restoring starting garment...";
    }catch(Exception ex){L.LogWarning("WARDROBE_NATIVE_RETURN_FAIL "+ex.Message);if(wardrobeChange!=null)WardrobeRollback(wardrobeChange);else message=ex.Message;}
  }
  static void WardrobeRebuild(ClothManager manager,OutfitEntries entries){
    var state=wardrobeChange??throw new InvalidOperationException("No native wardrobe transaction");
    var before=state.BeforeFit??throw new InvalidOperationException("Missing pre-rebuild fit");
-   var desired=state.Rollback?before:state.ReturnToBaseline?wardrobeFitBaseline:new Dictionary<int,ClothShapeData[]>{[0]=before[0]};
+   int layer=WardrobeLayer(state.Selection.slot);
+   var desired=state.Rollback?before:new Dictionary<int,ClothShapeData[]>{[1-layer]=before[1-layer]};
+   if(state.ReturnToBaseline){if(wardrobeFitBaseline==null)throw new InvalidOperationException("Missing shape baseline");desired[layer]=wardrobeFitBaseline[layer];}
    if(desired==null)throw new InvalidOperationException("Missing shape baseline");
    manager.bjy(entries,true);
    WardrobeRestoreShapeFit(manager,desired);
@@ -217,7 +232,7 @@ public sealed partial class MenuPlugin {
    var state=wardrobeChange;
    if(state==null){
      if(wardrobeNativeManager!=null&&(lastScene!=3||wardrobeNativeManager!=LocalCloth())){
-       wardrobeNativeManager=null;wardrobeNativeChoice=null;wardrobeBaselineManager=null;wardrobeBaselineEntries=null;wardrobeBaselinePiece=null;wardrobeCommittedEntries=null;wardrobeBaselineArt=null;wardrobeBaselineShape=null;wardrobeFitBaseline=null;WardrobeInvalidateAppearance();
+       wardrobeNativeManager=null;wardrobeNativeChoices.Clear();wardrobeBaselines.Clear();foreach(var tex in retainedClothTextures)if(tex!=null)UnityEngine.Object.Destroy(tex);retainedClothTextures.Clear();wardrobeBaselineManager=null;wardrobeBaselineEntries=null;wardrobeCommittedEntries=null;wardrobeBaselineShape=null;wardrobeFitBaseline=null;WardrobeInvalidateAppearance();
      }
      return;
    }
@@ -226,30 +241,32 @@ public sealed partial class MenuPlugin {
      if(Time.frameCount-state.Frame<3||Time.realtimeSinceStartup<state.SettleAt)return;
      int n=WardrobeValidateCloth(state.Manager,state.Rollback?state.Original:state.Candidate);
      if(n==(state.Rollback?state.OldVertices:state.ExpectedVertices)){
-       RestoreWardrobeArt(state.Manager,0,state.PantsArt);
-       if(state.Rollback)RestoreWardrobeArt(state.Manager,1,state.TopArt);else if(state.ReturnToBaseline)RestoreWardrobeArt(state.Manager,1,wardrobeBaselineArt);
+       string slot=state.Selection.slot;int layer=WardrobeLayer(slot),other=1-layer;
+       RestoreWardrobeArt(state.Manager,other,other==0?state.PantsArt:state.TopArt);
+       if(state.Rollback)RestoreWardrobeArt(state.Manager,layer,layer==0?state.PantsArt:state.TopArt);
+       else if(state.ReturnToBaseline)RestoreWardrobeArt(state.Manager,layer,wardrobeBaselines[slot].art);
        var hips=MpFindRider()??throw new InvalidOperationException("Rider missing during verification");
-       var snapshot=MpCaptureStitchedCloth(hips);var top=snapshot.pieces.SingleOrDefault(x=>x.layer==1);
-       if(top==null||top.vertices.Length!=n)throw new InvalidOperationException("Live geometry snapshot differs from candidate");
+       var snapshot=MpCaptureStitchedCloth(hips);var garment=snapshot.pieces.SingleOrDefault(x=>x.layer==layer);
+       if(garment==null||garment.vertices.Length!=n)throw new InvalidOperationException("Live geometry snapshot differs from candidate");
        WardrobeLogShape(snapshot,state.Rollback?"ROLLBACK":"AFTER");
        if(state.BeforeShape==null)throw new InvalidOperationException("Missing pre-rebuild cloth shape");
-       WardrobeAuditShape(state.BeforeShape,snapshot,0);
-       if(wardrobeBaselineShape!=null&&!ReferenceEquals(wardrobeBaselineShape,state.BeforeShape))WardrobeAuditShape(wardrobeBaselineShape,snapshot,0);
-       if(state.Rollback)WardrobeAuditShape(state.BeforeShape,snapshot,1);
-       else if(state.ReturnToBaseline&&wardrobeBaselineShape!=null)WardrobeAuditShape(wardrobeBaselineShape,snapshot,1);
+       WardrobeAuditShape(state.BeforeShape,snapshot,other);
+       if(wardrobeBaselineShape!=null&&!WardrobeHasNative(other==0?"pants":"top")&&!ReferenceEquals(wardrobeBaselineShape,state.BeforeShape))WardrobeAuditShape(wardrobeBaselineShape,snapshot,other);
+       if(state.Rollback)WardrobeAuditShape(state.BeforeShape,snapshot,layer);
+       else if(state.ReturnToBaseline&&wardrobeBaselineShape!=null)WardrobeAuditShape(wardrobeBaselineShape,snapshot,layer);
        if(state.Manager.ljv!=state.OriginalMode)throw new InvalidOperationException("Native cloth mode changed: "+state.OriginalMode+" -> "+state.Manager.ljv);
        if(++state.ShapePasses<2){state.SettleAt=Time.realtimeSinceStartup+.5f;return;}
        MpDecodeStitch(MpEncodeStitch(snapshot));
        wardrobeChange=null;
-       if(state.Rollback){if(state.PriorChoice!=null)ApplyClothSkin(state.PriorChoice);message="Previous garment restored.";L.LogInfo("WARDROBE_NATIVE_ROLLBACK_OK");}
+       RebindClothArt(state.Manager,other==0?"pants":"top");
+       if(state.Rollback){RebindClothArt(state.Manager,slot);message="Previous garment restored.";L.LogInfo("WARDROBE_NATIVE_ROLLBACK_OK");}
        else{
-         wardrobeCommittedEntries=state.ReturnToBaseline?null:state.After;wardrobeNativeManager=state.ReturnToBaseline?null:state.Manager;wardrobeNativeChoice=state.ReturnToBaseline?null:state.Selection;
-         // The native rebuild replaced its old materials; avoid restoring an obsolete material into the new outfit.
-         if(clothArt?.owned!=null)UnityEngine.Object.Destroy(clothArt.owned);
-         clothArt=null;clothSessionChoice=null;session.Remove("top");
-         if(state.ReturnToBaseline)ForgetCosmetic("top");
+         wardrobeCommittedEntries=state.After;wardrobeNativeManager=state.Manager;
+         if(state.ReturnToBaseline)wardrobeNativeChoices.Remove(slot);else wardrobeNativeChoices[slot]=state.Selection;
+         ReleaseRebuiltClothArt(slot);session.Remove(slot);
+         if(state.ReturnToBaseline)ForgetCosmetic(slot);
          if(state.Selection.kind=="skin")ApplyClothSkin(state.Selection);
-         else if(!state.ReturnToBaseline){session["top"]=state.Selection;clothSessionChoice=state.Selection;}
+         else if(!state.ReturnToBaseline){session[slot]=state.Selection;SetClothChoice(slot,state.Selection);}
          L.LogInfo($"WARDROBE_NATIVE_SWAP_OK pid={Environment.ProcessId} old={state.OldVertices} new={n} model={state.Selection.name}");
          message=state.Selection.name+" native geometry applied live (development).";
        }

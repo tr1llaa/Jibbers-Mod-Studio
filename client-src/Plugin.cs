@@ -192,14 +192,14 @@ public sealed partial class MenuPlugin : BasePlugin {
  }
  static void ResetPhysics(){SetSpeed(speedBase);SetGravity(1);TweakRestoreAll();message="Original physics restored.";L.LogInfo("MENU_PHYSICS_RESET");}
  static void ResetSkin(string slot){
-  if(slot=="top")ResetClothArt();
+  if(slot is "top" or "pants")ResetClothArt(slot);
   RigidReset(slot);
   session.Remove(slot);
   if(mats.Remove(slot,out var a))foreach(var x in a)if(x.mat!=null&&x.mat.GetTexture(x.prop)==x.tex)x.mat.SetTexture(x.prop,x.old);
   if(skins.Remove(slot,out var b))foreach(var x in b)if(x.skin!=null&&x.skin.albedo==x.tex)x.skin.albedo=x.old;
   if(replacements.Remove(slot,out var t)&&t!=null)Object.Destroy(t);
  }
- static void ResetSkins(){ResetClothArt();session.Remove("top");foreach(var k in rigidActive.Keys.ToArray())RigidReset(k);foreach(var k in replacements.Keys.ToArray())ResetSkin(k);message="Session skins reset to installed loadout.";L.LogInfo("MENU_SKINS_RESET");}
+ static void ResetSkins(){ResetClothArt();ResetClothArt("pants");session.Remove("top");session.Remove("pants");foreach(var k in rigidActive.Keys.ToArray())RigidReset(k);foreach(var k in replacements.Keys.ToArray())ResetSkin(k);message="Session skins reset to installed loadout.";L.LogInfo("MENU_SKINS_RESET");}
  static bool IsTarget(Texture? t,string[] names){return t!=null&&names.Contains(t.name,StringComparer.Ordinal);}
  static void ApplySkin(Entry e){
    if(e.compatibility=="cloth-skin"){ApplyClothSkin(e);return;}

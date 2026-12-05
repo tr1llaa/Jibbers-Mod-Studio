@@ -13,7 +13,7 @@ public sealed partial class MenuPlugin {
    mpGarmentNext=Time.realtimeSinceStartup+2;
    var rows=new List<string>();
    foreach(var slot in new[]{"top","pants"}){
-     string? parentValue=slot=="top"&&wardrobeNativeChoice!=null?wardrobeNativeChoice.parent:installed.TryGetValue(slot,out var record)&&record.TryGetProperty("cloth_parent",out var p)?p.GetString():null;
+     string? parentValue=wardrobeNativeChoices.TryGetValue(slot,out var live)?live.parent:installed.TryGetValue(slot,out var record)&&record.TryGetProperty("cloth_parent",out var p)?p.GetString():null;
      if(!Guid.TryParse(parentValue,out var id))continue;
      var parent=id.ToString("D");
      var entry=entries.FirstOrDefault(e=>e.kind=="model"&&e.slot==slot&&e.compatibility=="cloth-model"&&e.id>0&&string.Equals(e.parent,parent,StringComparison.OrdinalIgnoreCase));

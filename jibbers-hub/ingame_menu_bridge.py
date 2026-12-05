@@ -137,7 +137,7 @@ def gear_rows(roots,preview_root=None):
                         if not p.resolve().is_relative_to(root.resolve()):raise ValueError('Model configuration outside package')
                         if (p.parent/'piece.json').is_file():
                             cloth_slot=lg._ALIASES.get(str(c.get('slot') or '').strip().lower()) or ('accessory' if not c.get('slot') else '')
-                            if cloth_slot not in ('top','accessory'):raise ValueError('Native cloth model for this slot is not implemented')
+                            if cloth_slot not in ('top','pants','accessory'):raise ValueError('Native cloth model for this slot is not implemented')
                             from native_cloth import validate_piece
                             import hashlib
                             piece=validate_piece(p.parent/'piece.json',cloth_slot)
@@ -145,8 +145,8 @@ def gear_rows(roots,preview_root=None):
                                 if not (preview_root.parent.parent/'enable-additive-cloth-diagnostics').is_file():raise ValueError('Simulated accessory temporarily disabled: native cloth interference')
                                 if c.get('attach-point')!='head' or not piece.get('pins') or any(pin.get('pin-to')!='neck' for pin in piece['pins'].values()):raise ValueError('Only verified neck-pinned additive cloth is supported')
                             blob=json.dumps(piece,separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()
-                            # Current native top TextAsset has a fixed payload capacity.
-                            if len(blob)>175289:raise ValueError('Garment exceeds current definition budget')
+                            # Keep the legacy top restart path capacity; live pants use the native serializer.
+                            if len(blob)>(175289 if cloth_slot=='top' else 1024*1024):raise ValueError('Garment exceeds current definition budget')
                             if c.get('blocked-slots-count',0):raise ValueError('Model requires native blocked-slot support')
                             if (c.get('cloth-collider') or {}).get('enabled'):raise ValueError('Model requires native cloth collider support')
                             cache=preview_root.parent/'cloth-models';cache.mkdir(parents=True,exist_ok=True)
@@ -194,8 +194,8 @@ def gear_rows(roots,preview_root=None):
             else:reason='Live texture replacement; requires the matching equipped piece.'
             import re
             color_only=not e.png and isinstance(e.cfg.get('color'),str) and bool(re.fullmatch(r'#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?',e.cfg['color']))
-            if slot=='top' and not e.parent_is_model and e.parent.casefold()=='tshirt' and (ok or color_only):
-                compatibility='cloth-skin';reason='Native T-shirt material; preserves cloth simulation.'
+            if not e.parent_is_model and ((slot=='top' and e.parent.casefold()=='tshirt') or (slot=='pants' and e.parent.casefold()=='pants')) and (ok or color_only):
+                compatibility='cloth-skin';reason='Native garment material; preserves cloth simulation.'
             if slot=='top' and e.parent.casefold()=='longsleeve':
                 compatibility='unsupported';reason='Requires LongSleeve cloth geometry; stock demo only includes TShirt.'
             preview=prepared.get(e.model_uuid or '')
@@ -206,7 +206,7 @@ def gear_rows(roots,preview_root=None):
             if compatibility=='unsupported' and e.model_uuid in prepare_errors and (ok or not e.png):
                 reason=prepare_errors[e.model_uuid]
             cloth=cloth_prepared.get(e.model_uuid or '')
-            if cloth and slot in ('top','accessory') and (ok or not e.png):
+            if cloth and slot in ('top','pants','accessory') and (ok or not e.png):
                 compatibility='cloth-accessory' if slot=='accessory' else 'cloth-model';reason='Native additive cloth accessory (development).' if slot=='accessory' else 'Native cloth model with matching skin.'
             rows.append({'id':mid,'name':e.name,'kind':'skin','slot':slot,'path':str(e.png.resolve()) if ok else '',
                          'geometry':preview[0] if compatibility=='rigid' else cloth if compatibility in ('cloth-model','cloth-accessory') else '', 'color':str(e.cfg.get('color') or '#FFFFFF'),'roughness':_material_value(e.cfg.get('roughness'),1),'metallic':_material_value(e.cfg.get('metallic'),0),

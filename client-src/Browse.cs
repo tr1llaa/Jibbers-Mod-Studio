@@ -64,17 +64,17 @@ public sealed partial class MenuPlugin {
    var first=group.First();
    if(first.compatibility=="cloth-accessory")return wardrobeAccessoryChoice!=null&&FamilyKey(wardrobeAccessoryChoice)==FamilyKey(first);
    if(rigidActive.TryGetValue(RigidKey(first),out var current))return FamilyKey(current.entry)==FamilyKey(first);
-   if(first.slot=="top"&&first.parent.Length>0&&first.parent.Equals(NativeTopParent(),StringComparison.OrdinalIgnoreCase))return true;
+   if((first.slot is "top" or "pants")&&first.parent.Length>0&&first.parent.Equals(WardrobeNativeParent(first.slot),StringComparison.OrdinalIgnoreCase))return true;
    return group.Any(Active);
  }
  static bool FamilyMatches(IEnumerable<Entry> group)=>TextMatch(FamilyTitle(group))||group.Any(e=>TextMatch(e.name+" "+e.slot+" "+e.package));
  static void AddSkinVariant(Entry e,string name){
    var item=e;
-   string status=e.compatibility=="cloth-accessory"?(Active(e)?"ACTIVE / CLOTH":"LIVE ACCESSORY / DEV"):(e.compatibility=="cloth-model"||e.compatibility=="cloth-skin")?(Active(e)?"ACTIVE / CLOTH":SameNativeCloth(e)?"APPLY LIVE":e.kind=="model"&&string.Equals(NativeTopParent(),e.parent,StringComparison.OrdinalIgnoreCase)?"MODEL EQUIPPED":(WardrobeNativeEnabled()?"LIVE MODEL / DEV":"EQUIP / RESTART")):e.compatibility=="rigid"?(Active(e)?"MODEL ACTIVE":"LIVE MODEL"):e.kind=="model"?"MODEL / UNSUPPORTED":e.compatibility!="live"&&e.compatibility!="cloth-skin"?"UNSUPPORTED":Active(e)?"ACTIVE / "+ActiveType(e):"APPLY SKIN";
+   string status=e.compatibility=="cloth-accessory"?(Active(e)?"ACTIVE / CLOTH":"LIVE ACCESSORY / DEV"):(e.compatibility=="cloth-model"||e.compatibility=="cloth-skin")?(Active(e)?"ACTIVE / CLOTH":SameNativeCloth(e)?"APPLY LIVE":e.kind=="model"&&string.Equals(WardrobeNativeParent(e.slot),e.parent,StringComparison.OrdinalIgnoreCase)?"MODEL EQUIPPED":(WardrobeNativeEnabled()?"LIVE MODEL / DEV":"EQUIP / RESTART")):e.compatibility=="rigid"?(Active(e)?"MODEL ACTIVE":"LIVE MODEL"):e.kind=="model"?"MODEL / UNSUPPORTED":e.compatibility!="live"&&e.compatibility!="cloth-skin"?"UNSUPPORTED":Active(e)?"ACTIVE / "+ActiveType(e):"APPLY SKIN";
    AddStatus(name,status,()=>{if(item.compatibility=="cloth-accessory"){WardrobeEquipAccessory(item);return;}if(item.compatibility=="rigid"){ApplyRigid(item);return;}if(item.compatibility=="cloth-model"||item.compatibility=="cloth-skin"){SelectNativeCloth(item);return;}if(item.compatibility!="live"&&item.compatibility!="cloth-skin"||item.kind=="model"){if(item.kind=="skin"&&item.id>0&&Guid.TryParse(item.parent,out _)&&item.reason.Contains("Parent model not available")){StartStoreJob("download",item.id);return;}message=item.reason;return;}if(Active(item)){message=item.name+" is already active.";return;}ApplySkin(item);});
 
  }
- static void BuildSkinRows(){if(wardrobeNativeChoice!=null&&skinCategory is 0 or 5)AddStatus("Restore starting top geometry","LIVE RESET",()=>WardrobeReturnNative());
+ static void BuildSkinRows(){foreach(var slot in new[]{"top","pants"})if(WardrobeHasNative(slot)&&(skinCategory==0||categorySlots[skinCategory]==slot))AddStatus("Restore starting "+slot+" geometry","LIVE RESET",()=>WardrobeReturnNative(null,slot));
    var groups=LocalItems(skinCategory).GroupBy(FamilyKey).OrderByDescending(FamilyActive).ThenBy(g=>FamilyTitle(g),StringComparer.OrdinalIgnoreCase).ToList();
    var current=groups.FirstOrDefault(g=>g.Key==skinFamily);
    if(current==null){skinFamily="";fittingModel=false;}

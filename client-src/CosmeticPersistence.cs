@@ -38,15 +38,16 @@ public sealed partial class MenuPlugin {
    try{var next=new Dictionary<string,SavedCosmetic>(savedCosmetics);next.Remove(slot);CommitCosmetics(next);cosmeticAttempts.Remove(slot);cosmeticRetryAt.Remove(slot);mpNextLook=0;mpRigidCaptureAt=0;L.LogInfo("COSMETIC_FORGOTTEN "+slot);}
    catch(Exception ex){L.LogWarning("COSMETIC_RESET_SAVE_FAILED "+ex.GetType().Name);}
  }
- static void ResetSavedCosmetic(string slot){if(slot=="accessory"&&wardrobeAccessoryActive!=null){WardrobeRemoveAccessory();return;}ResetSkin(slot);if(slot=="accessory"){LoadCosmeticChoices();foreach(var key in savedCosmetics!.Keys.Where(k=>k==slot||k.StartsWith("accessory:",StringComparison.Ordinal)).ToArray())ForgetCosmetic(key);}else ForgetCosmetic(slot);}
+ static void ResetSavedCosmetic(string slot){if(WardrobeHasNative(slot)){WardrobeReturnNative(null,slot);return;}if(slot=="accessory"&&wardrobeAccessoryActive!=null){WardrobeRemoveAccessory();return;}ResetSkin(slot);if(slot=="accessory"){LoadCosmeticChoices();foreach(var key in savedCosmetics!.Keys.Where(k=>k==slot||k.StartsWith("accessory:",StringComparison.Ordinal)).ToArray())ForgetCosmetic(key);}else ForgetCosmetic(slot);}
  static void ResetSavedCosmetics(){
    if(wardrobeAccessoryActive!=null){WardrobeRemoveAccessory();return;}
+   if(wardrobeNativeChoices.Count>0){WardrobeReturnNative(null,wardrobeNativeChoices.Keys.First());return;}
    ResetSkins();LoadCosmeticChoices();
    try{CommitCosmetics(new());RestartCosmeticQueue();mpNextLook=0;mpRigidCaptureAt=0;}
    catch(Exception ex){L.LogWarning("COSMETIC_RESET_SAVE_FAILED "+ex.GetType().Name);}
  }
  static Entry? FindSavedCosmetic(SavedCosmetic rec){
-   foreach(var e in entries.Where(e=>e.id==rec.id&&e.slot==rec.slot&&e.name==rec.name&&e.parent==rec.parent&&e.kind==rec.kind&&e.compatibility==rec.compatibility&&e.choice==rec.choice)){
+   foreach(var e in entries.Where(e=>e.id==rec.id&&e.slot==rec.slot&&e.name==rec.name&&e.parent==rec.parent&&e.kind==rec.kind&&(e.compatibility==rec.compatibility&&e.choice==rec.choice||rec.slot=="pants"&&rec.compatibility=="live"&&e.compatibility=="cloth-skin"&&e.parent.Equals("Pants",StringComparison.OrdinalIgnoreCase)))){
      try{if(CosmeticSaveStore.Hash(e.path,32*1024*1024)==rec.texture&&CosmeticSaveStore.Hash(e.geometry,RigidCacheLimit)==rec.geometry)return e;}catch{}
    }
    return null;

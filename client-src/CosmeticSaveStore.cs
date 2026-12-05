@@ -23,7 +23,7 @@ internal static class CosmeticSaveStore {
  }
  internal static bool Valid(SavedCosmetic e,string slot){
    bool Digest(string s)=>s!=null&&(s.Length==0||s.Length==64&&s.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f'));
-   return e!=null&&(e.slot==slot||e.slot=="accessory"&&e.compatibility=="rigid"&&Guid.TryParse(e.parent,out var parent)&&slot=="accessory:"+parent.ToString("D"))&&e.id>0&&e.name!=null&&e.name.Length<=512&&e.parent!=null&&e.parent.Length<=128&&e.kind is "skin" or "model"&&(e.compatibility is "live" or "cloth-skin" or "rigid"||e.compatibility=="cloth-model"&&e.kind=="skin"&&e.slot=="top")&&e.choice!=null&&e.choice.Length<=128&&Digest(e.texture)&&Digest(e.geometry);
+   return e!=null&&(e.slot==slot||e.slot=="accessory"&&e.compatibility=="rigid"&&Guid.TryParse(e.parent,out var parent)&&slot=="accessory:"+parent.ToString("D"))&&e.id>0&&e.name!=null&&e.name.Length<=512&&e.parent!=null&&e.parent.Length<=128&&e.kind is "skin" or "model"&&(e.compatibility is "live" or "cloth-skin" or "rigid"||e.compatibility=="cloth-model"&&e.kind=="skin"&&(e.slot is "top" or "pants"))&&e.choice!=null&&e.choice.Length<=128&&Digest(e.texture)&&Digest(e.geometry);
  }
  internal static Dictionary<string,SavedCosmetic> Read(string path){
    if(!File.Exists(path))return new(StringComparer.Ordinal);

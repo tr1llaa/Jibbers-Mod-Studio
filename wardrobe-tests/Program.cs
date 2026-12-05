@@ -28,7 +28,7 @@ try{
  CosmeticSaveStore.Write(path,new(){["top"]=top});
  Check(CosmeticSaveStore.Read(path)["top"].choice==top.choice,"cloth-model labelled jacket skin roundtrip");
  top.kind="model";Check(!CosmeticSaveStore.Valid(top,"top"),"geometry-only model rejected");
- top.kind="skin";top.slot="pants";Check(!CosmeticSaveStore.Valid(top,"pants"),"unsupported cloth-model slot rejected");
+ top.kind="skin";top.slot="pants";Check(CosmeticSaveStore.Valid(top,"pants"),"native pants skin save accepted");top.slot="boots";Check(!CosmeticSaveStore.Valid(top,"boots"),"unsupported cloth-model slot rejected");
  var a=new SavedCosmetic{id=1,slot="accessory",name="Pack",parent="12345678-1234-1234-1234-123456789abc",kind="model",compatibility="rigid"};
  var b=new SavedCosmetic{id=2,slot="accessory",name="Prop",parent="12345678-1234-1234-1234-123456789abd",kind="model",compatibility="rigid"};
  CosmeticSaveStore.Write(path,new(){["accessory:"+a.parent]=a,["accessory:"+b.parent]=b});Check(CosmeticSaveStore.Read(path).Count==2,"multiple accessory persistence");
