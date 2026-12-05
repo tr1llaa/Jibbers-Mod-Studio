@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using System.Diagnostics;
 using System.Security.Cryptography;
 public sealed partial class MenuPlugin {
@@ -18,7 +18,12 @@ public sealed partial class MenuPlugin {
      var entry=entries.FirstOrDefault(e=>e.kind=="model"&&e.slot==slot&&e.compatibility=="cloth-model"&&e.id>0&&string.Equals(e.parent,parent,StringComparison.OrdinalIgnoreCase));
      if(entry==null||!File.Exists(entry.geometry)||new FileInfo(entry.geometry).Length>1024*1024)continue;
      try{
-       var hash=Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry.geometry))).ToLowerInvariant();
+       var info=new FileInfo(entry.geometry);
+       if(!mpLocalSkinHashes.TryGetValue(entry.geometry,out var cached)||cached.ticks!=info.LastWriteTimeUtc.Ticks||cached.length!=info.Length){
+         cached=(info.LastWriteTimeUtc.Ticks,info.Length,Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(entry.geometry))).ToLowerInvariant());
+         mpLocalSkinHashes[entry.geometry]=cached;
+       }
+       var hash=cached.hash;
        rows.Add(slot+":"+entry.id+":"+parent+":"+hash);
      }catch(IOException){}
    }

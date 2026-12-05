@@ -55,7 +55,32 @@ public sealed partial class MenuPlugin {
    L.LogInfo($"MP_STITCH_CAPTURE pieces={snapshot.pieces.Count} verts={offset} joints={snapshot.bones.Count}");
    return snapshot;
  }
- static int MpBuildStitchedCloth(GameObject go,MpClothSnapshot snapshot){
+ // The exact verified capture and body/bone mapping are the cache identity.
+ // Only immutable generated meshes are shared, never the avatar's transforms,
+ // materials, live native cloth, or mutable covered-body mesh.
+ static readonly MultiplayerProtocol.SharedAssetCache<Mesh> mpClothMeshCache=new(96L*1024*1024,32,m=>{if(m!=null)Object.Destroy(m);});
+ static readonly Dictionary<int,List<string>> mpClothMeshRefs=new();
+ static string? MpClothMeshIdentity(GameObject go,string? digest,uint[] orderedJoints){
+   if(digest==null||!MpDigest(digest)||!mpRigTargets.TryGetValue(go.GetInstanceID(),out var nodes))return null;
+   var body=go.GetComponentsInChildren<SkinnedMeshRenderer>(true).FirstOrDefault(r=>r!=null&&r.sharedMesh!=null&&r.sharedMesh.name=="Body");
+   if(body==null||body.sharedMesh==null)return null;
+   var ids=nodes.ToDictionary(k=>k.Value.GetInstanceID(),k=>k.Key);
+   var mapping=new List<string>();
+   foreach(var bone in body.bones){
+     if(bone==null||!ids.TryGetValue(bone.GetInstanceID(),out uint id))return null;
+     mapping.Add(id.ToString("x8")+":"+bone.name);
+   }
+   return digest+"|"+body.sharedMesh.GetInstanceID()+"|"+string.Join(",",orderedJoints)+"|"+string.Join(",",mapping);
+ }
+ static void MpReleaseClothMeshes(int id){
+   if(mpClothMeshRefs.Remove(id,out var keys))foreach(var key in keys)mpClothMeshCache.Release(key);
+ }
+ static int MpBuildStitchedCloth(GameObject go,MpClothSnapshot snapshot,string? verifiedDigest=null){
+   using var work=MpBuildStitchedClothSteps(go,snapshot,verifiedDigest).GetEnumerator();
+   while(work.MoveNext()){}
+   return snapshot.pieces.Count;
+ }
+ static IEnumerable<string> MpBuildStitchedClothSteps(GameObject go,MpClothSnapshot snapshot,string? verifiedDigest=null){
    int id=go.GetInstanceID();if(!mpRigTargets.TryGetValue(id,out var nodes))throw new InvalidOperationException("Remote skeleton missing");
    var joints=snapshot.bones.Where(b=>nodes.TryGetValue(b.Key,out var t)&&t!=null&&t.parent==go.transform).ToArray();
    if(joints.Length<5||joints.Length!=snapshot.bones.Count)throw new InvalidOperationException("Remote cloth joints missing");
@@ -66,21 +91,35 @@ public sealed partial class MenuPlugin {
      // Bind to the sender capture pose, not to the observer or current playback pose.
      binds[i]=Matrix4x4.TRS(b.Value.p,b.Value.q,b.Value.scale).inverse;
    }
-   var surface=MpCreateBodyWeightSurface(go,snapshot,joints.Select(j=>j.Key).ToArray());var legWeights=new MpLegWeights(joints);
-   var meshes=new List<Mesh>();var mats=new List<Material>();var children=new List<GameObject>();
+   var orderedJoints=joints.Select(j=>j.Key).ToArray();
+   string? identity=null;
+   try{identity=MpClothMeshIdentity(go,verifiedDigest,orderedJoints);}
+   catch(Exception ex){L.LogWarning("MP_CLOTH_CACHE_KEY_SKIPPED "+ex.GetType().Name);}
+   MpBodyWeightSurface? surface=null;MpLegWeights? legWeights=null;bool prepared=false;
+   var meshes=new List<Mesh>();var refs=new List<string>();var mats=new List<Material>();var children=new List<GameObject>();
+   bool committed=false;
    try{
+     yield return "cloth-bind";
      foreach(var piece in snapshot.pieces){
        int n=piece.vertices.Length;int transferred=0,legTransferred=0;
-       var mesh=new Mesh();meshes.Add(mesh);mesh.name="Independent stitched cloth "+piece.layer;
-       var verts=new Il2CppStructArray<Vector3>(n*2);var uv=new Il2CppStructArray<Vector2>(n*2);var weights=new Il2CppStructArray<BoneWeight>(n*2);
+       string? cacheKey=identity==null?null:identity+"|"+piece.layer;
+       var mesh=cacheKey==null?null:mpClothMeshCache.Acquire(cacheKey);
+       if(mesh!=null){refs.Add(cacheKey!);L.LogInfo("MP_CLOTH_MESH_REUSED layer="+piece.layer);}
+       else{
+       if(!prepared){surface=MpCreateBodyWeightSurface(go,snapshot,orderedJoints);legWeights=new MpLegWeights(joints);prepared=true;yield return "cloth-surface";}
+       mesh=new Mesh();meshes.Add(mesh);mesh.name="Independent stitched cloth "+piece.layer;
+       // Fill managed arrays first, then copy each array to IL2CPP once.
+       var verts=new Vector3[n*2];var uv=new Vector2[n*2];var weights=new BoneWeight[n*2];
        var nearest=new int[4];var distances=new float[4];var w=new float[4];
+       double slice=MpClock;
        for(int i=0;i<n;i++){
+         if(i>0&&i%64==0&&(MpClock-slice>=.003||i%512==0)){yield return "cloth-weights";slice=MpClock;}
          var p=piece.vertices[i];verts[i]=verts[i+n]=p;uv[i]=uv[i+n]=piece.uv[i];
          if(surface!=null&&surface.Sample(p,piece.layer,out var anatomical)){weights[i]=weights[i+n]=anatomical;transferred++;continue;}
-         if(piece.layer==0&&legWeights.Sample(p,out var leg)){weights[i]=weights[i+n]=leg;legTransferred++;continue;}
+         if(piece.layer==0&&legWeights!.Sample(p,out var leg)){weights[i]=weights[i+n]=leg;legTransferred++;continue;}
          Array.Fill(distances,float.MaxValue);
          for(int j=0;j<joints.Length;j++){
-           float d=(p-joints[j].Value.p).sqrMagnitude;
+           var q=joints[j].Value.p;float dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;float d=dx*dx+dy*dy+dz*dz;
            for(int k=0;k<4;k++)if(d<distances[k]){
              for(int z=3;z>k;z--){distances[z]=distances[z-1];nearest[z]=nearest[z-1];}
              distances[k]=d;nearest[k]=j;break;
@@ -90,9 +129,19 @@ public sealed partial class MenuPlugin {
          weights[i]=weights[i+n]=new BoneWeight{boneIndex0=nearest[0],boneIndex1=nearest[1],boneIndex2=nearest[2],boneIndex3=nearest[3],weight0=w[0]/total,weight1=w[1]/total,weight2=w[2]/total,weight3=w[3]/total};
        }
        L.LogInfo($"MP_CLOTH_ANATOMICAL layer={piece.layer} transferred={transferred}/{n} legChain={legTransferred}/{n}");
-       var indices=piece.indices;var tris=new Il2CppStructArray<int>(indices.Length*2);
+       var indices=piece.indices;var tris=new int[indices.Length*2];
        for(int i=0;i<indices.Length;i+=3){tris[i]=indices[i];tris[i+1]=indices[i+1];tris[i+2]=indices[i+2];tris[i+indices.Length]=indices[i]+n;tris[i+1+indices.Length]=indices[i+2]+n;tris[i+2+indices.Length]=indices[i+1]+n;}
-       mesh.vertices=verts;mesh.uv=uv;mesh.triangles=tris;mesh.bindposes=binds;mesh.boneWeights=weights;mesh.RecalculateNormals();mesh.RecalculateBounds();
+       yield return "cloth-arrays";
+       mesh.vertices=new Il2CppStructArray<Vector3>(verts);mesh.uv=new Il2CppStructArray<Vector2>(uv);
+       yield return "cloth-vertices";
+       mesh.triangles=new Il2CppStructArray<int>(tris);mesh.bindposes=binds;mesh.boneWeights=new Il2CppStructArray<BoneWeight>(weights);
+       yield return "cloth-indices";
+       mesh.RecalculateNormals();mesh.RecalculateBounds();
+       if(cacheKey!=null){
+         mpClothMeshCache.Add(cacheKey,mesh,(long)n*2*128+(long)indices.Length*8);
+         meshes.Remove(mesh);refs.Add(cacheKey);
+       }
+       }
        var material=new Material(shader);mats.Add(material);material.name="MP independent cloth "+(piece.layer==1?"top":"pants");
        material.SetColor("_BaseColor",piece.layer==0?Color.white:piece.tint);
        if(material.HasProperty("_Smoothness"))material.SetFloat("_Smoothness",piece.smoothness);
@@ -102,13 +151,18 @@ public sealed partial class MenuPlugin {
          if(piece.layer==0)L.LogInfo($"MP_PANTS_SHADING metallic=0 nativeMetallic={piece.metallic:F3} smoothness={piece.smoothness:F3}");
        var child=new GameObject("Independent garment "+piece.layer);children.Add(child);child.transform.SetParent(go.transform,false);
        var dst=child.AddComponent<SkinnedMeshRenderer>();dst.sharedMesh=mesh;dst.bones=bones;dst.rootBone=go.transform;dst.sharedMaterial=material;dst.localBounds=new Bounds(Vector3.zero,new Vector3(6,6,6));dst.updateWhenOffscreen=true;
+       yield return "cloth-renderer";
      }
+     MpMaskBodyUnderTop(go,snapshot);
      if(!mpOwnedMeshes.TryGetValue(id,out var owned))mpOwnedMeshes[id]=owned=new();owned.AddRange(meshes);
      if(!mpOwnedMaterials.TryGetValue(id,out var materials))mpOwnedMaterials[id]=materials=new();materials.AddRange(mats);
-     MpMaskBodyUnderTop(go,snapshot);
-     L.LogInfo($"MP_STITCH_RENDER pieces={children.Count} verts={snapshot.pieces.Sum(p=>p.vertices.Length)}");return children.Count;
-   }catch{
-     foreach(var child in children)Object.Destroy(child);foreach(var mesh in meshes)Object.Destroy(mesh);foreach(var mat in mats)Object.Destroy(mat);throw;
+     if(refs.Count>0){if(!mpClothMeshRefs.TryGetValue(id,out var keys))mpClothMeshRefs[id]=keys=new();keys.AddRange(refs);}
+     committed=true;
+     L.LogInfo($"MP_STITCH_RENDER pieces={children.Count} verts={snapshot.pieces.Sum(p=>p.vertices.Length)}");
+   }finally{
+     if(!committed){
+       foreach(var child in children)Object.Destroy(child);foreach(var mesh in meshes)Object.Destroy(mesh);foreach(var mat in mats)Object.Destroy(mat);foreach(var key in refs)mpClothMeshCache.Release(key);
+     }
    }
  }
  static void MpToggleStitchedPreview(){
@@ -128,6 +182,7 @@ public sealed partial class MenuPlugin {
      foreach(var b in snapshot.bones)if(!nodes.ContainsKey(b.Key)){var t=new GameObject("Independent cloth joint").transform;t.SetParent(go.transform,false);t.localPosition=b.Value.p;t.localRotation=b.Value.q;t.localScale=b.Value.scale;nodes.Add(b.Key,t);}
      MpBuildStitchedCloth(go,snapshot);
      MpInstallIndependentEquipment(go,MpCaptureWideEquipment(),frame,true);
+     MpPreviewNativeSport(go,frame);
      mpStitchPreviewRigid=MpCaptureRigid();mpStitchPreviewLook=MpLocalLook();MpApplyRemoteLook(go,mpStitchPreviewLook);
      mpStitchPreview=go;go=null;message="Independent cloth preview active (diagnostic, local only).";
    }catch(Exception ex){if(go!=null)MpDestroyVisual(go);message="Cloth preview failed: "+ex.Message;L.LogWarning("MP_STITCH_FAILED "+ex.Message);}
@@ -139,7 +194,9 @@ public sealed partial class MenuPlugin {
    var hips=MpFindRider();if(hips==null)return;
    var cam=MpCamera();mpStitchPreview.transform.position=hips.position+(cam!=null?cam.transform.right:Vector3.right)*1.6f;
    mpStitchPreview.transform.rotation=hips.rotation;
-   MpApplyRig(mpStitchPreview,MpCaptureRig(hips,true),1);
+   var frame=MpCaptureRig(hips,true);
+   MpApplyRig(mpStitchPreview,frame,1);
+   if(mpSportVisuals.ContainsKey(mpStitchPreview.GetInstanceID())){var pose=MpDecodeRig(frame);MpInterpolateSport(mpStitchPreview,pose,pose,1);}
    MpApplyRemoteLook(mpStitchPreview,mpStitchPreviewLook);MpApplyRemoteRigid(mpStitchPreview,mpStitchPreviewRigid);
  }
 }

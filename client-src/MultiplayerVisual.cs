@@ -69,7 +69,7 @@ public sealed partial class MenuPlugin {
  }
  static void MpDestroyVisual(GameObject go){
    if(go==null)return;
-   MpReleaseRigid(go.GetInstanceID());mpRenderedCloth.Remove(go.GetInstanceID());mpIndependentKeys.Remove(go.GetInstanceID());mpMissingEquipment.Remove(go.GetInstanceID());mpRigTargets.Remove(go.GetInstanceID());mpVisualRigKeys.Remove(go.GetInstanceID());mpVisualRetry.Remove(go.GetInstanceID());MpReleaseLook(go.GetInstanceID());
+   MpReleaseSport(go.GetInstanceID());MpReleaseRigid(go.GetInstanceID());mpRenderedCloth.Remove(go.GetInstanceID());mpIndependentKeys.Remove(go.GetInstanceID());mpMissingEquipment.Remove(go.GetInstanceID());mpEquipmentBuilt.Remove(go.GetInstanceID());mpRigTargets.Remove(go.GetInstanceID());mpVisualRigKeys.Remove(go.GetInstanceID());mpVisualRetry.Remove(go.GetInstanceID());MpReleaseLook(go.GetInstanceID());MpReleaseClothMeshes(go.GetInstanceID());
    if(mpOwnedMaterials.Remove(go.GetInstanceID(),out var materials))foreach(var m in materials)if(m!=null)Object.Destroy(m);
    if(mpOwnedMeshes.Remove(go.GetInstanceID(),out var owned))foreach(var m in owned)if(m!=null)Object.Destroy(m);
    Object.Destroy(go);

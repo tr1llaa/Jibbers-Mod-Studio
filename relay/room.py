@@ -1,9 +1,11 @@
 """Private multiplayer transport prototype. Loopback by default; no public discovery."""
-import asyncio, base64, binascii, hashlib, hmac, json, math, re, secrets, struct, time
+import asyncio, base64, binascii, hashlib, hmac, json, math, re, secrets, ssl, struct, time
 VERSION=1
 MAX_FRAME=8192
 MAX_RESPONSE=49152
 MAX_CLOTH=640*1024
+MAX_SPORT=640*1024
+MAX_SPORT_TOTAL=16*1024*1024
 MAX_ASSET_CONNECTIONS=16
 LOOK_SLOTS={"board","helmet","mittens","skis","bindings","poles","pants","top","goggles","boots"}
 MAX_PLAYERS=8
@@ -11,6 +13,7 @@ MAX_ROOMS=16
 MAX_TOTAL_PLAYERS=64
 RATE=20
 PUSH_RATE=30
+MANIFEST_FIELDS=('parts','look','equipment','equipment2','garments','rigid','cloth','sport')
 MAP_RE=re.compile(r'[a-f0-9]{64}')
 NAME_RE=re.compile(r'[A-Za-z0-9 _-]{1,24}')
 MAP_ID_RE=re.compile(r'(?:stock|[1-9][0-9]{0,15})')
@@ -148,11 +151,38 @@ def validate_cloth(raw):
         if any(i>=n for i, in struct.iter_unpack('<H',raw[off:off+count*2])):raise ValueError('invalid cloth index')
         off+=count*2
     if off!=len(raw):raise ValueError('trailing cloth data')
+def validate_sport(raw):
+    if len(raw)<5 or len(raw)>MAX_SPORT or raw[:4]!=b'JSG1' or raw[4] not in (1,2):raise ValueError('invalid sport mesh')
+    off=5;nodes=set()
+    def read(fmt):
+        nonlocal off
+        size=struct.calcsize(fmt)
+        if off+size>len(raw):raise ValueError('truncated sport mesh')
+        result=struct.unpack_from(fmt,raw,off);off+=size;return result
+    def valid(values,limit):return all(math.isfinite(v) and abs(v)<=limit for v in values)
+    def scale(values):return valid(values,1000) and all(abs(v)>=.000001 for v in values)
+    for _ in range(raw[4]):
+        node,slot,x,y,z,nb,nv,ns=read('<IB3fBHB')
+        if node in nodes or slot>1 or not scale((x,y,z)) or not 1<=nb<=64 or not 3<=nv<=8000 or not 1<=ns<=4:raise ValueError('invalid sport identity')
+        nodes.add(node)
+        if off+nb*80+nv*68+ns*10>len(raw):raise ValueError('truncated sport arrays')
+        for _ in range(nb):
+            bone=read('<I19f')
+            if not scale(bone[1:4]) or not valid(bone[4:],1000000):raise ValueError('invalid sport bind')
+        for _ in range(nv):
+            v=read('<12f4B4f')
+            if not valid(v[:3],100) or not valid(v[3:10],10) or not valid(v[10:12],100) or any(i>=nb for i in v[12:16]) or not valid(v[16:],1) or min(v[16:])<0 or abs(sum(v[16:])-1)>.02:raise ValueError('invalid sport vertex')
+        for _ in range(ns):
+            count,=read('<I')
+            if not 3<=count<=48000 or count%3 or off+count*2>len(raw):raise ValueError('invalid sport triangles')
+            if any(i[0]>=nv for i in struct.iter_unpack('<H',raw[off:off+count*2])):raise ValueError('invalid sport index')
+            off+=count*2
+    if off!=len(raw):raise ValueError('trailing sport data')
 class Room:
-    def __init__(self,digest=None,token=None):
+    def __init__(self,digest=None,token=None,*,allow_anonymous=False,ticket_hashes=None):
         if digest is not None and (not isinstance(digest,str) or not MAP_RE.fullmatch(digest)):raise ValueError('expected SHA256 map hash')
-        self.digest=digest;self.token=token or secrets.token_urlsafe(24)
-        self.players={};self.rooms={};self.metadata={};self.server=None;self.pending=0;self.asset_pending=0;self.asset_keys={};self.cloth={};self.asset_last={};self.asset_download_last={}
+        self.digest=digest;self.token=token or secrets.token_urlsafe(24);self.allow_anonymous=allow_anonymous;self.ticket_hashes=frozenset(ticket_hashes or ())
+        self.players={};self.rooms={};self.metadata={};self.server=None;self.pending=0;self.asset_pending=0;self.asset_keys={};self.cloth={};self.asset_last={};self.asset_download_last={};self.public_pending={};self.public_players={};self.sport={};self.sport_clients=set();self.sport_last={}
     async def start(self,host='127.0.0.1',port=0,tls=None):
         if host!='127.0.0.1' and host!='::1' and tls is None:raise ValueError('Non-loopback hosting requires TLS')
         options={'ssl':tls,'ssl_handshake_timeout':5,'ssl_shutdown_timeout':2} if tls else {}
@@ -162,12 +192,25 @@ class Room:
         ident=None;digest=None;players=None;push_task=None
         if self.pending>=(MAX_PLAYERS*2 if self.digest is not None else MAX_TOTAL_PLAYERS+16):
             writer.close();return
+        peer=writer.get_extra_info('peername')
+        ip=peer[0] if peer else 'unknown'
+        # Public limits apply only when the owner deliberately enables public access.
+        if self.allow_anonymous and self.public_pending.get(ip,0)>=16:
+            writer.close();return
         self.pending+=1
+        if self.allow_anonymous:self.public_pending[ip]=self.public_pending.get(ip,0)+1
+        counted_player=False
         try:
             hello=await receive(reader)
             token=hello.get('token')
-            if hello.get('version')!=VERSION or not isinstance(token,str) or not token.isascii() or not hmac.compare_digest(token,self.token):raise ValueError('join rejected')
-            if hello.get('type') in ('cloth-put','cloth-get'):
+            # Protected mode remains the default. Open mode is a server-owner
+            # decision, not a client-side bypass of an authenticated relay.
+            valid_token=isinstance(token,str) and token.isascii() and hmac.compare_digest(token,self.token)
+            if self.ticket_hashes:
+                valid_token=isinstance(token,str) and bool(re.fullmatch(r'[A-Za-z0-9_-]{43}',token)) and hashlib.sha256(token.encode('ascii')).hexdigest() in self.ticket_hashes
+            anonymous=self.allow_anonymous and token in (None,'') and hello.get('type') in ('join','sessions','cloth-put','cloth-get','sport-put','sport-get')
+            if hello.get('version')!=VERSION or not (valid_token or anonymous):raise ValueError('join rejected')
+            if hello.get('type') in ('cloth-put','cloth-get','sport-put','sport-get'):
                 await self.asset(hello,reader,writer);return
             if hello.get('type')=='sessions':
                 await send(writer,{'type':'sessions','rooms':[{'map':d,**self.metadata[d],'players':len(p),'capacity':MAX_PLAYERS} for d,p in self.rooms.items() if p and d in self.metadata]})
@@ -179,6 +222,7 @@ class Room:
             name=hello.get('name')
             if not isinstance(name,str) or not NAME_RE.fullmatch(name):raise ValueError('invalid name')
             if sum(len(r) for r in self.rooms.values())>=MAX_TOTAL_PLAYERS:raise ValueError('server full')
+            if self.allow_anonymous and self.public_players.get(ip,0)>=8:raise ValueError('source player limit')
             if digest not in self.rooms and len(self.rooms)>=MAX_ROOMS:raise ValueError('map room limit')
             players=self.rooms.setdefault(digest,{})
             if len(players)>=MAX_PLAYERS:raise ValueError('room full')
@@ -195,13 +239,23 @@ class Room:
             appearance=independent and hello.get('appearance')==1
             rigid=appearance and hello.get('rigid')==1
             extended=independent and hello.get('extended_rig')==1
+            sport=appearance and extended and hello.get('sport_mesh')==1
+            manifest_cache=independent and hello.get('manifest_cache')==1
+            sent_manifests={}
             ident=secrets.token_hex(6)
             while ident in self.players:ident=secrets.token_hex(6)
             players[ident]=self.players[ident]={'id':ident,'name':name,'pose':None}
+            if self.allow_anonymous:
+                self.public_players[ip]=self.public_players.get(ip,0)+1;counted_player=True
             if appearance:self.asset_keys[ident]=(digest,secrets.token_hex(24))
-            await send(writer,{'type':'welcome','id':ident,'version':VERSION,'visual':2 if visual else 1,'pipeline':1 if pipeline else 0,'push':int(push),'independent':int(independent),'rigid':int(rigid),'extended_rig':int(extended),**({'appearance':1,'asset_key':self.asset_keys[ident][1]} if appearance else {})})
+            if sport:self.sport_clients.add(ident)
+            await send(writer,{'type':'welcome','id':ident,'version':VERSION,'visual':2 if visual else 1,'pipeline':1 if pipeline else 0,'push':int(push),'independent':int(independent),'rigid':int(rigid),'extended_rig':int(extended),**({'sport_mesh':1} if sport else {}),**({'manifest_cache':1} if manifest_cache else {}),**({'appearance':1,'asset_key':self.asset_keys[ident][1]} if appearance else {})})
             def snapshot():
                 rows=[p for i,p in players.items() if i!=ident and p['pose'] is not None]
+                if manifest_cache:
+                    active={p['id'] for p in rows}
+                    for stale in sent_manifests.keys()-active:
+                        del sent_manifests[stale]
                 omit=set()
                 if not independent:omit.update(('equipment','tick','garments'))
                 if not rigid:omit.add('rigid')
@@ -212,6 +266,12 @@ class Room:
                     if extended and result['pose'].get('equipment2'):result['pose'].pop('equipment',None)
                     if not extended and len(result['pose'].get('rig2',''))>1536:result['pose']['rig2']=result['pose']['rig2'][:1536]
                     if appearance and p['id'] in self.cloth:result['pose']['cloth']=self.cloth[p['id']][0]
+                    if sport and p['id'] in self.sport:result['pose']['sport']=self.sport[p['id']][0]
+                    if manifest_cache:
+                        static={k:result['pose'].pop(k) for k in MANIFEST_FIELDS if k in result['pose']}
+                        if p['id'] not in sent_manifests or sent_manifests[p['id']]!=static:
+                            result['manifest']=static
+                            sent_manifests[p['id']]=static
                     return result
                 if not visual:omit.update(('look','parts','rig2','seq'))
                 return {'type':'snapshot','players':[visible(p) for p in rows]}
@@ -236,7 +296,7 @@ class Room:
                 elif msg.get('type')=='idle':self.players[ident]['pose']=None
                 else:raise ValueError('invalid message type')
                 if not push:await send(writer,snapshot())
-        except (ValueError,TimeoutError,ConnectionError,EOFError,RecursionError,OverflowError,asyncio.IncompleteReadError) as e:
+        except (ValueError,TimeoutError,ConnectionError,EOFError,RecursionError,OverflowError,asyncio.IncompleteReadError,ssl.SSLError) as e:
             if push_task is not None:
                 push_task.cancel();await asyncio.gather(push_task,return_exceptions=True);push_task=None
             try:await send(writer,{'type':'error','message':str(e)[:100]})
@@ -245,10 +305,16 @@ class Room:
             if push_task is not None:
                 push_task.cancel();await asyncio.gather(push_task,return_exceptions=True)
             if ident:
-                self.players.pop(ident,None);self.asset_keys.pop(ident,None);self.cloth.pop(ident,None);self.asset_last.pop(ident,None);self.asset_download_last.pop(ident,None)
+                self.players.pop(ident,None);self.asset_keys.pop(ident,None);self.cloth.pop(ident,None);self.asset_last.pop(ident,None);self.asset_download_last.pop(ident,None);self.sport.pop(ident,None);self.sport_clients.discard(ident);self.sport_last.pop(ident,None)
                 players.pop(ident,None)
             if players is not None and not players:
                 self.rooms.pop(digest,None);self.metadata.pop(digest,None)
+            if self.allow_anonymous:
+                for counts,release in ((self.public_pending,True),(self.public_players,counted_player)):
+                    if release:
+                        remaining=counts.get(ip,1)-1
+                        if remaining>0:counts[ip]=remaining
+                        else:counts.pop(ip,None)
             self.pending-=1;writer.close()
             try:await writer.wait_closed()
             except Exception:pass
@@ -262,28 +328,35 @@ class Room:
             if auth is None or not isinstance(key,str) or not key.isascii() or not hmac.compare_digest(key,auth[1]):raise ValueError('asset authorization failed')
             digest=hello.get('sha256')
             if not isinstance(digest,str) or not MAP_RE.fullmatch(digest):raise ValueError('invalid asset digest')
-            if hello['type']=='cloth-put':
+            is_sport=hello['type'].startswith('sport-')
+            if is_sport and ident not in self.sport_clients:raise ValueError('sport capability required')
+            records=self.sport if is_sport else self.cloth
+            upload_last=self.sport_last if is_sport else self.asset_last
+            kind='sport' if is_sport else 'cloth'
+            if hello['type'].endswith('-put'):
                 size=hello.get('size')
-                if type(size) is not int or not 6<=size<=MAX_CLOTH:raise ValueError('invalid asset size')
+                if type(size) is not int or not 6<=size<=(MAX_SPORT if is_sport else MAX_CLOTH):raise ValueError('invalid asset size')
                 now=time.monotonic()
-                if now-self.asset_last.get(ident,-100)<5:raise ValueError('asset upload cooldown')
-                self.asset_last[ident]=now
+                if now-upload_last.get(ident,-100)<5:raise ValueError('asset upload cooldown')
+                upload_last[ident]=now
                 raw=await asyncio.wait_for(reader.readexactly(size),10)
                 if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError('invalid cloth digest')
-                validate_cloth(raw)
+                if is_sport:await asyncio.to_thread(validate_sport,raw)
+                else:validate_cloth(raw)
                 if self.asset_keys.get(ident)!=auth:raise ValueError('session ended')
-                self.cloth[ident]=(digest,raw)
-                await send(writer,{'type':'cloth-ok','sha256':digest})
+                if is_sport and sum(len(v[1]) for k,v in records.items() if k!=ident)+len(raw)>MAX_SPORT_TOTAL:raise ValueError('sport storage full')
+                records[ident]=(digest,raw)
+                await send(writer,{'type':kind+'-ok','sha256':digest})
             else:
                 now=time.monotonic()
                 if now-self.asset_download_last.get(ident,-100)<.25:raise ValueError('asset download cooldown')
                 self.asset_download_last[ident]=now
                 peer=hello.get('peer')
                 if not isinstance(peer,str) or peer==ident or peer not in self.rooms.get(auth[0],{}):raise ValueError('peer not in room')
-                record=self.cloth.get(peer)
+                record=records.get(peer)
                 if record is None or record[0]!=digest:raise ValueError('asset unavailable')
                 raw=record[1]
-                await send(writer,{'type':'cloth-data','sha256':digest,'size':len(raw)})
+                await send(writer,{'type':kind+'-data','sha256':digest,'size':len(raw)})
                 writer.write(raw);await asyncio.wait_for(writer.drain(),10)
         finally:self.asset_pending-=1
 class Client:

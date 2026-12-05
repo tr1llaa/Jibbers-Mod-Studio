@@ -9,7 +9,7 @@ public sealed partial class MenuPlugin {
    readonly List<BoneWeight> weights=new();
    readonly List<bool> upper=new();
    readonly float[] totals;
-   static (int,int,int) Cell(Vector3 p)=>(Mathf.FloorToInt(p.x/CellSize),Mathf.FloorToInt(p.y/CellSize),Mathf.FloorToInt(p.z/CellSize));
+   static (int,int,int) Cell(Vector3 p)=>((int)MathF.Floor(p.x/CellSize),(int)MathF.Floor(p.y/CellSize),(int)MathF.Floor(p.z/CellSize));
    public MpBodyWeightSurface(int count){totals=new float[count];}
    public void Add(Vector3 p,BoneWeight w,bool top){
      var key=Cell(p);if(!grid.TryGetValue(key,out var list))grid[key]=list=new();
@@ -22,7 +22,7 @@ public sealed partial class MenuPlugin {
        if(!grid.TryGetValue((x+dx,y+dy,z+dz),out var list))continue;
        foreach(int i in list){
          if(upper[i]!=(layer==1))continue;
-         var delta=p-points[i];float d=delta.sqrMagnitude;
+         var q=points[i];float px=p.x-q.x,py=p.y-q.y,pz=p.z-q.z;float d=px*px+py*py+pz*pz;
          if(d<da){c=b;dc=db;b=a;db=da;a=i;da=d;}
          else if(d<db){c=b;dc=db;b=i;db=d;}
          else if(d<dc){c=i;dc=d;}
@@ -53,13 +53,14 @@ public sealed partial class MenuPlugin {
    readonly Vector3[] positions;
    readonly int hip;
    readonly int[][] chains;
+   readonly bool valid;
    public MpLegWeights(KeyValuePair<uint,(Vector3 p,Quaternion q,Vector3 scale)>[] joints){
      positions=joints.Select(x=>x.Value.p).ToArray();
      int Joint(string name)=>Array.FindIndex(joints,x=>x.Key==MpHashText("joint/QuickRigCharacter_"+name));
-     hip=Joint("Hips");chains=new[]{new[]{Joint("LeftUpLeg"),Joint("LeftLeg"),Joint("LeftFoot")},new[]{Joint("RightUpLeg"),Joint("RightLeg"),Joint("RightFoot")}};
+     hip=Joint("Hips");chains=new[]{new[]{Joint("LeftUpLeg"),Joint("LeftLeg"),Joint("LeftFoot")},new[]{Joint("RightUpLeg"),Joint("RightLeg"),Joint("RightFoot")}};valid=hip>=0&&chains.All(c=>c.All(i=>i>=0));
    }
    public bool Sample(Vector3 p,out BoneWeight w){
-     w=default;if(hip<0||chains.Any(c=>c.Any(i=>i<0)))return false;
+     w=default;if(!valid)return false;
      float Distance(Vector3 a,Vector3 b,out float t){var ab=b-a;t=Math.Clamp(Vector3.Dot(p-a,ab)/Math.Max(.000001f,ab.sqrMagnitude),0,1);return (p-(a+ab*t)).sqrMagnitude;}
      float best=float.MaxValue,tBest=0;int[]? chain=null;int segment=0;
      foreach(var c in chains)for(int k=0;k<2;k++){

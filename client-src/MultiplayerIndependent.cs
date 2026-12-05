@@ -7,8 +7,9 @@ public sealed partial class MenuPlugin {
    public uint node,mesh;public Vector3 scale;
  }
  static string? mpEquipmentTable,mpEquipmentWideTable;
- static readonly Dictionary<int,string> mpIndependentKeys=new();
+ static readonly Dictionary<int,(string equipment,bool wide)> mpIndependentKeys=new();
  static readonly Dictionary<int,float> mpMissingEquipment=new();
+ static readonly Dictionary<int,HashSet<uint>> mpEquipmentBuilt=new();
  static readonly Dictionary<uint,Mesh> mpMeshAssets=new();
  static readonly Dictionary<uint,Il2CppReferenceArray<Material>> mpMaterialTemplates=new();
  static readonly Dictionary<(uint node,uint mesh),MeshFilter> mpExactEquipmentTemplates=new();
@@ -56,8 +57,24 @@ public sealed partial class MenuPlugin {
    }catch{return new();}
    return result;
  }
- static bool MpIndependentChanged(GameObject go,string? equipment){
-   var id=go.GetInstanceID();return mpIndependentKeys.TryGetValue(id,out var key)?key!=(equipment??"")||mpMissingEquipment.TryGetValue(id,out var retry)&&Time.realtimeSinceStartup>=retry:equipment!=null;
+ static bool MpIndependentChanged(GameObject go,string? equipment,bool wide){
+   var id=go.GetInstanceID();
+   if(!mpIndependentKeys.TryGetValue(id,out var installed))return !string.IsNullOrEmpty(equipment);
+   if(installed.wide==wide&&installed.equipment==(equipment??""))return false;
+   if(!MultiplayerProtocol.EquipmentIdentity.Equivalent(installed.equipment,installed.wide,equipment,wide,false))return true;
+   // Same mesh/node topology: update the existing transform instead of reconstructing the rider.
+   if(mpRigTargets.TryGetValue(id,out var nodes)){
+     foreach(var part in MpDecodeEquipment(equipment,wide)){
+       if(!nodes.TryGetValue(part.node,out var node)||node==null)continue;
+       var old=node.localScale;
+       if(Math.Sign(old.x)!=Math.Sign(part.scale.x)||Math.Sign(old.y)!=Math.Sign(part.scale.y)||Math.Sign(old.z)!=Math.Sign(part.scale.z)||
+          Math.Abs(old.x-part.scale.x)>Math.Max(.000001f,Math.Abs(old.x)*.005f)||
+          Math.Abs(old.y-part.scale.y)>Math.Max(.000001f,Math.Abs(old.y)*.005f)||
+          Math.Abs(old.z-part.scale.z)>Math.Max(.000001f,Math.Abs(old.z)*.005f))node.localScale=part.scale;
+     }
+   }
+   mpIndependentKeys[id]=(equipment??"",wide);
+   return false;
  }
  static void MpIndexAssets(){
    if(Time.realtimeSinceStartup<mpAssetScan)return;
@@ -84,15 +101,24 @@ public sealed partial class MenuPlugin {
      if(!mpMaterialTemplates.ContainsKey(key))mpMaterialTemplates[key]=mats;
    }
  }
- static void MpInstallIndependentEquipment(GameObject go,string? equipment,string? frame,bool wide=false){
-   int id=go.GetInstanceID();mpIndependentKeys[id]=equipment??"";mpMissingEquipment.Remove(id);
+ static void MpRetryIndependentEquipment(GameObject go,string? equipment,string? frame,bool wide){
+   int id=go.GetInstanceID();
+   if(!mpMissingEquipment.TryGetValue(id,out var retry)||Time.realtimeSinceStartup<retry)return;
+   if(!mpIndependentKeys.TryGetValue(id,out var installed)||!MultiplayerProtocol.EquipmentIdentity.Equivalent(installed.equipment,installed.wide,equipment,wide,false))return;
+   MpInstallIndependentEquipment(go,equipment,frame,wide,true);
+ }
+ static void MpInstallIndependentEquipment(GameObject go,string? equipment,string? frame,bool wide=false,bool retryOnly=false){
+   int id=go.GetInstanceID();mpIndependentKeys[id]=(equipment??"",wide);mpMissingEquipment.Remove(id);
+   if(!retryOnly||!mpEquipmentBuilt.TryGetValue(id,out var installedNodes))mpEquipmentBuilt[id]=installedNodes=new();
+   int previouslyBuilt=installedNodes.Count;
    if(equipment==null)return;
    var parts=MpDecodeEquipment(equipment,wide);var pose=MpDecodeRig(frame);
    if(parts.Count==0)return;
    if(!mpRigTargets.TryGetValue(id,out var nodes))mpRigTargets[id]=nodes=new();
    if(!mpOwnedMaterials.TryGetValue(id,out var materials))mpOwnedMaterials[id]=materials=new();
-   MpIndexAssets();int built=0;
+   MpIndexAssets();
    foreach(var part in parts){
+     if(installedNodes.Contains(part.node))continue;
      if(!pose.TryGetValue(part.node,out var transform)){L.LogInfo("MP_STATIC_MISSING_POSE "+part.node.ToString("x8"));continue;}
      if(!mpMeshAssets.TryGetValue(part.mesh,out var mesh)||mesh==null||!mpMaterialTemplates.TryGetValue(part.mesh,out var source)){L.LogInfo("MP_STATIC_MISSING_TEMPLATE "+part.mesh.ToString("x8"));continue;}
      if(mpExactEquipmentTemplates.TryGetValue((part.node,part.mesh),out var exact)&&exact!=null&&exact.sharedMesh!=null){
@@ -111,9 +137,10 @@ public sealed partial class MenuPlugin {
        string texNames=string.Join(",",mat.GetTexturePropertyNames().Select(prop=>prop+"="+(mat.GetTexture(prop)?.name??"none")));
        L.LogInfo($"MP_STATIC_MATERIAL node={part.node:x8} mesh={mesh.name} material={mat.name} textures={texNames}");
      }
-     built++;
+     installedNodes.Add(part.node);
    }
-   if(built<parts.Count)mpMissingEquipment[id]=Time.realtimeSinceStartup+8;
-   L.LogInfo($"MP_INDEPENDENT_EQUIPMENT matched={built}/{parts.Count}");
+   if(installedNodes.Count<parts.Count)mpMissingEquipment[id]=Time.realtimeSinceStartup+(retryOnly?20:8);
+   if(retryOnly&&installedNodes.Count>previouslyBuilt){mpAppliedLooks.Remove(id);L.LogInfo($"MP_EQUIPMENT_REPAIRED added={installedNodes.Count-previouslyBuilt}");}
+   if(!retryOnly||installedNodes.Count>previouslyBuilt)L.LogInfo($"MP_INDEPENDENT_EQUIPMENT matched={installedNodes.Count}/{parts.Count}");
  }
 }

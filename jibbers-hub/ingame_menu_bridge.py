@@ -42,28 +42,11 @@ def store_job(action,mid=None):
     lp.atomic(JOB,{'status':'working','message':'Fetching mod.io catalog...' if action=='browse' else 'Downloading and verifying archive...'})
     try:
         if action=='browse':
-            if not modio_default.load_default():raise RuntimeError('Set your mod.io API key using the Store API KEY button first.')
+            if not modio_default.load_default():raise RuntimeError('Set your mod.io API key once in launcher Settings, then refresh.')
             rows=store(refresh=True);message=f'{len(rows)} mods available.'
         elif action=='configure-key':
-            import tkinter as tk
-            from tkinter import simpledialog
-            root=tk.Tk();root.withdraw()
-            class KeyDialog(simpledialog._QueryString):
-                def body(self,master):
-                    self.attributes('-topmost',True)
-                    entry=super().body(master)
-                    def foreground():
-                        import ctypes
-                        hwnd=ctypes.windll.user32.GetParent(self.winfo_id())
-                        ctypes.windll.user32.SetForegroundWindow(hwnd)
-                        entry.focus_force()
-                    self.after(300,foreground)
-                    return entry
-            try:key=KeyDialog('Mod Studio - mod.io API key','Paste your personal API key. Get one at mod.io/me/access.\nSaved securely for this Windows account.',show='*',parent=root).result
-            finally:root.destroy()
-            if not key:raise RuntimeError('API key setup cancelled.')
-            modio_default.save_default(key)
-            rows=store(refresh=True);message=f'API key saved. {len(rows)} mods available.'
+            if not modio_default.load_default():raise RuntimeError('Set your mod.io API key once in launcher Settings, then refresh.')
+            rows=store(refresh=True);message=f'Using shared launcher API key. {len(rows)} mods available.'
         else:
             mid=map_id(mid)
             ll.acquire(mid,log=lambda s:lp.atomic(JOB,{'status':'working','message':ll._sanitize(s)}))
@@ -360,7 +343,7 @@ def resolve_peer_skin(slot,mid,digest):
     # Remote packets identify approved skin packages, never paths, URLs or executable content.
     item=next((x for x in ll.library() if int(x['id'])==mid),None)
     if item is None:
-        if not modio_default.load_default():raise RuntimeError('Set mod.io API key to resolve remote skins.')
+        if not modio_default.load_default():raise RuntimeError('Set your mod.io API key in launcher Settings to resolve remote skins.')
         item=ll._fetch_mod(mid)
         file=item.get('file') or {}
         if not 0<int(file.get('size') or 0)<=32*1024*1024:raise RuntimeError('Peer skin exceeds download limit.')
@@ -426,7 +409,7 @@ def resolve_peer_garment(slot,mid,parent,digest):
         return dest
     item=next((x for x in ll.library() if x['id']==mid),None)
     if item is None:
-        if not modio_default.load_default():raise RuntimeError('Configure mod.io to resolve remote garment.')
+        if not modio_default.load_default():raise RuntimeError('Set your mod.io API key in launcher Settings to resolve remote garments.')
         item=ll._fetch_mod(mid)
         size=int((item.get('file') or {}).get('size') or 0)
         if not 0<size<=32*1024*1024:raise RuntimeError('Garment download exceeds limit.')
@@ -462,7 +445,7 @@ def resolve_peer_rigid(slot,mid,parent,digest,skinmid,skinsha):
         mid=int(mid)
         item=next((x for x in ll.library() if int(x['id'])==mid),None)
         if item is None:
-            if not modio_default.load_default():raise RuntimeError('Configure mod.io to resolve remote headgear')
+            if not modio_default.load_default():raise RuntimeError('Set your mod.io API key in launcher Settings to resolve remote headgear')
             item=ll._fetch_mod(mid)
             if not 0<int((item.get('file') or {}).get('size') or 0)<=32*1024*1024:raise RuntimeError('Remote package exceeds limit')
         tags={str(t).lower() for t in item['tags']}

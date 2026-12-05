@@ -4,10 +4,11 @@ from pathlib import Path
 import launcher_profile as lp
 import launcher_library as lib
 import modio_default
+from relay_endpoint import private_endpoint
 ROOT=lp.HOME/'work/multiplayer'
 AUTO=ROOT/'auto-join.json'
 HOST='45.151.153.75'
-PORT=47646
+PORT=47649
 PIN='B7606565E6E0D6BEB3E6B1447CBB67870AB8077AF3D134D16FC46A95B266D5DC'
 def validate(row):
     if not isinstance(row,dict):raise ValueError('Invalid session')
@@ -16,27 +17,17 @@ def validate(row):
     if not isinstance(digest,str) or not re.fullmatch(r'[a-f0-9]{64}',digest):raise ValueError('Invalid map version')
     if not isinstance(name,str) or not 1<=len(name)<=100 or any(ord(c)<32 or ord(c)==127 for c in name):raise ValueError('Invalid map name')
     return dict(map_id=mid,map=digest,map_name=name)
-def beta_access():
-    try:code=(ROOT/'room.code').read_text(encoding='ascii').strip()
-    except (OSError,UnicodeError):raise RuntimeError('Set your multiplayer beta access code in Settings first.') from None
-    if not re.fullmatch(r'[A-Za-z0-9_-]{32,128}',code):raise RuntimeError('Invalid beta access code. Update it in Settings.')
-    return code
-def save_beta_access(code):
-    if not isinstance(code,str) or not re.fullmatch(r'[A-Za-z0-9_-]{32,128}',code.strip()):raise ValueError('Invalid beta access code.')
-    ROOT.mkdir(parents=True,exist_ok=True)
-    target=ROOT/'room.code';tmp=ROOT/'room.code.new'
-    try:
-        tmp.write_text(code.strip(),encoding='ascii')
-        tmp.replace(target)
-    finally:tmp.unlink(missing_ok=True)
+def endpoint():
+    return dict(host=HOST,port=PORT,pin=PIN,no_code=True)
 def sessions():
-    token=beta_access()
+    ep=endpoint()
+    token=''
     tls=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.minimum_version=ssl.TLSVersion.TLSv1_2
     tls.load_verify_locations(cafile=str(Path(__file__).with_name('relay.crt')))
-    with socket.create_connection((HOST,PORT),timeout=8) as raw:
-        with tls.wrap_socket(raw,server_hostname=HOST) as s:
-            if hashlib.sha256(s.getpeercert(binary_form=True)).hexdigest().upper()!=PIN:raise RuntimeError('Relay certificate changed')
+    with socket.create_connection((ep['host'],ep['port']),timeout=8) as raw:
+        with tls.wrap_socket(raw,server_hostname=ep['host']) as s:
+            if hashlib.sha256(s.getpeercert(binary_form=True)).hexdigest().upper()!=ep['pin']:raise RuntimeError('Relay certificate changed')
             s.sendall((json.dumps(dict(type='sessions',version=1,token=token))+'\n').encode())
             with s.makefile('rb') as stream:line=stream.readline(16385)
     if not line.endswith(b'\n') or len(line)>16384:raise RuntimeError('Invalid session response')
@@ -92,7 +83,6 @@ def launch_map(mid,room=None,log=print):
     lp.prepare(log);lp.require_closed()
     AUTO.unlink(missing_ok=True)
     if room:
-        beta_access()
         room=validate(room)
         live=next((r for r in sessions() if r['map']==room['map'] and r['map_id']==room['map_id']),None)
         if not live or live['players']>=live['capacity']:raise RuntimeError('Session disappeared or is full. Refresh sessions.')
@@ -105,7 +95,6 @@ def launch_map(mid,room=None,log=print):
     except BaseException:
         AUTO.unlink(missing_ok=True);raise
 def start_map(mid,log=print):
-    beta_access()
     lp.prepare(log);lp.require_closed();AUTO.unlink(missing_ok=True)
     prepared=prepare_map(mid,log=log);item,src,digest=prepared
     activate_prepared(prepared,log)

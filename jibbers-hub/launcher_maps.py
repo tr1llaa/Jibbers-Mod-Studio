@@ -42,7 +42,7 @@ stock input hashes live in ``work/bundles/<md5>/manifest.json`` and
 Why this exists
 ---------------
 The proven ``fractal-*.py`` scripts hard-code three paths: the Steam game root,
-``C:\\Users\\<user>\\Downloads\\JibbersMaps`` and the map filename
+``C:\\Users\\Example\\Downloads\\JibbersMaps`` and the map filename
 ``c4010c05-63e4-48b0-a790-02e0ac692bbf.jbrmap``.  They also write their
 intermediates to fixed project folders, so re-running them can mix a previous
 map's meshes/scene into a new build.  This module does not edit those scripts in
@@ -143,7 +143,7 @@ REWRITES = {
          """base=pathlib.Path(os.environ['KW_BUILD']);stage=base/'fractal-mesh-stage';j=json.loads((pathlib.Path(os.environ['KW_MAP'])).read_text())"""),
     ],
     'fractal-build-full.py': [
-        (r"""base = pathlib.Path(r'C:\Users\Tr1lla\Downloads\JibbersMaps')""",
+        (r"""base = pathlib.Path(r'C:\Users\Example\Downloads\JibbersMaps')""",
          """base = pathlib.Path(os.environ['KW_BUILD'])"""),
         (r"""G = pathlib.Path(r'E:\SteamLibrary\steamapps\common\Jibbers Demo\Jibbers_Data')""",
          """G = pathlib.Path(os.environ['KW_GAME'])"""),
@@ -151,19 +151,19 @@ REWRITES = {
          """(pathlib.Path(os.environ['KW_MAP']))"""),
     ],
     'fractal-snow.py': [
-        (r"""base = pathlib.Path(r'C:\Users\Tr1lla\Downloads\JibbersMaps')""",
+        (r"""base = pathlib.Path(r'C:\Users\Example\Downloads\JibbersMaps')""",
          """base = pathlib.Path(os.environ['KW_BUILD'])"""),
         ("""(base / 'c4010c05-63e4-48b0-a790-02e0ac692bbf.jbrmap')""",
          """(pathlib.Path(os.environ['KW_MAP']))"""),
     ],
     'fractal-mjgeom.py': [
-        (r"""base = pathlib.Path(r'C:\Users\Tr1lla\Downloads\JibbersMaps')""",
+        (r"""base = pathlib.Path(r'C:\Users\Example\Downloads\JibbersMaps')""",
          """base = pathlib.Path(os.environ['KW_BUILD'])"""),
         (r"""GAME = pathlib.Path(r'E:\SteamLibrary\steamapps\common\Jibbers Demo\Jibbers_Data')""",
          """GAME = pathlib.Path(os.environ['KW_GAME'])"""),
     ],
     'fractal-mjgeom-fix.py': [
-        (r"""base = pathlib.Path(r'C:\Users\Tr1lla\Downloads\JibbersMaps')""",
+        (r"""base = pathlib.Path(r'C:\Users\Example\Downloads\JibbersMaps')""",
          """base = pathlib.Path(os.environ['KW_BUILD'])"""),
     ],
 }

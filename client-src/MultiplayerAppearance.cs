@@ -8,7 +8,30 @@ public sealed partial class MenuPlugin {
  static float mpNextLook;
  static readonly Dictionary<string,(long ticks,long length,string hash)> mpLocalSkinHashes=new();
  static readonly Dictionary<int,string> mpAppliedLooks=new();
- static readonly Dictionary<int,List<Texture2D>> mpLookTextures=new();
+ static readonly Dictionary<int,Dictionary<string,Texture2D>> mpLookTextures=new();
+ // Preserve original pixels, mipmaps, sampling and texture names. Reference
+ // ownership is per avatar; unused entries are bounded and reused on rebuild.
+ static readonly MultiplayerProtocol.SharedAssetCache<Texture2D> mpTextureCache=new(256L*1024*1024,32,t=>{if(t!=null)Object.Destroy(t);});
+ static Texture2D? MpAcquireLookTexture(int id,string key,string path,string textureName,string? hash=null){
+   if(!mpLookTextures.TryGetValue(id,out var owned))mpLookTextures[id]=owned=new();
+   var info=new FileInfo(path);if(!info.Exists||info.Length<=0||info.Length>32*1024*1024)return null;
+   // A verified custom texture is keyed by its content digest. Stock files
+   // have no advertised digest, so include local identity and modification.
+   string cacheKey=hash!=null?"custom:"+key+":"+hash:"stock:"+path+":"+info.Length+":"+info.LastWriteTimeUtc.Ticks+":"+textureName;
+   if(owned.TryGetValue(cacheKey,out var existing)&&existing!=null)return existing;
+   var tex=mpTextureCache.Acquire(cacheKey);
+   if(tex!=null){owned.Add(cacheKey,tex);return tex;}
+   var bytes=File.ReadAllBytes(path);
+   if(hash!=null&&!Convert.ToHexString(SHA256.HashData(bytes)).Equals(hash,StringComparison.OrdinalIgnoreCase))return null;
+   tex=new Texture2D(2,2,TextureFormat.RGBA32,true);
+   try{
+     if(!ImageConversion.LoadImage(tex,new Il2CppStructArray<byte>(bytes),false)||tex.width>4096||tex.height>4096){Object.Destroy(tex);return null;}
+     tex.name=textureName;tex.wrapMode=TextureWrapMode.Repeat;tex.filterMode=FilterMode.Trilinear;
+     // Account conservatively for both readable CPU and GPU mip chains.
+     mpTextureCache.Add(cacheKey,tex,(long)tex.width*tex.height*12);
+     owned.Add(cacheKey,tex);return tex;
+   }catch{if(tex!=null)Object.Destroy(tex);throw;}
+ }
  static readonly HashSet<string> mpRequestedLooks=new();
  static readonly Queue<(string slot,int id,string hash)> mpLookQueue=new();
  static Process? mpLookJob;
@@ -92,7 +115,7 @@ public sealed partial class MenuPlugin {
  }
  static void MpApplyRemoteLook(GameObject go,string? look){
    if(look==null||!mpOwnedMaterials.TryGetValue(go.GetInstanceID(),out var materials))return;
-   var id=go.GetInstanceID();if(!mpLookTextures.TryGetValue(id,out var owned))mpLookTextures[id]=owned=new();
+   var id=go.GetInstanceID();
    var requested=MpParseLook(look).ToArray();
    // The captured cloth mesh has a fresh shader material, not the native
    // stock pants texture. Restore the supported stock default when the sender
@@ -105,21 +128,34 @@ public sealed partial class MenuPlugin {
          const string name="Black_BaseColor";string path=Path.Combine(MpConfig,"appearance","stock-"+name+".png");
          if(!File.Exists(path)){if(mpRequestedLooks.Count<32&&mpRequestedLooks.Add("stock:"+name))mpLookQueue.Enqueue((name,0,""));}
          else try{
-           var f=new FileInfo(path);if(f.Length>0&&f.Length<=32*1024*1024){
-             var tex=new Texture2D(2,2,TextureFormat.RGBA32,true);
-             if(ImageConversion.LoadImage(tex,new Il2CppStructArray<byte>(File.ReadAllBytes(path)),false)&&tex.width<=4096&&tex.height<=4096){
-               tex.name="MP stock pants";tex.wrapMode=TextureWrapMode.Repeat;tex.filterMode=FilterMode.Trilinear;owned.Add(tex);
+           var tex=MpAcquireLookTexture(id,key,path,"MP stock pants");
+           if(tex!=null){
                foreach(var mat in pants){
                  mat.SetTexture("_BaseMap",tex);
                  if(mat.HasProperty("_BaseColor"))mat.SetColor("_BaseColor",Color.white);
                  if(mat.HasProperty("_Color"))mat.SetColor("_Color",Color.white);
                }
-               mpAppliedLooks[id]=(prior??"")+";"+key;L.LogInfo("MP_CLOTH_STOCK_PANTS_APPLIED");
-             }else Object.Destroy(tex);
+               mpAppliedLooks[id]=(prior??"")+";"+key;L.LogInfo("MP_CLOTH_STOCK_PANTS_APPLIED");return;
            }
          }catch(Exception ex){L.LogWarning("MP_CLOTH_STOCK_PANTS_FAILED "+ex.GetType().Name);}
        }
      }
+   }
+   // Generated sport geometry uses a locally available native material.
+   // Apply the stock texture for the sender's sport, not the observer's.
+   foreach(var sportSlot in new[]{"skis","board"}){
+     if(requested.Any(x=>x.slot==sportSlot))continue;
+     string key="generated-stock:"+sportSlot;
+     if(mpAppliedLooks.TryGetValue(id,out var priorSport)&&priorSport.Split(';').Contains(key))continue;
+     var sportMats=materials.Where(m=>m!=null&&m.name=="MP generated sport "+sportSlot).Select(m=>(mat:m,prop:MpSportTextureProperty(m))).Where(x=>x.prop!=null).ToArray();
+     if(sportMats.Length==0)continue;
+     string stock=targets[sportSlot][0],path=Path.Combine(MpConfig,"appearance","stock-"+stock+".png");
+     if(!File.Exists(path)){if(mpRequestedLooks.Count<32&&mpRequestedLooks.Add("stock:"+stock))mpLookQueue.Enqueue((stock,0,""));continue;}
+     try{
+       var tex=MpAcquireLookTexture(id,key,path,"MP stock "+stock);if(tex==null)continue;
+       foreach(var mat in sportMats)mat.mat.SetTexture(mat.prop!,tex);
+       mpAppliedLooks[id]=(priorSport??"")+";"+key;return;
+     }catch(Exception ex){L.LogWarning("MP_SPORT_STOCK_FAILED "+ex.GetType().Name);}
    }
    // An explicit default look must not inherit this observer's installed mod.
    foreach(var slot in targets.Keys){
@@ -141,13 +177,10 @@ public sealed partial class MenuPlugin {
          continue;
        }
        try{
-         if(new FileInfo(path).Length>32*1024*1024)continue;
-         var tex=new Texture2D(2,2,TextureFormat.RGBA32,true);
-         if(!ImageConversion.LoadImage(tex,new Il2CppStructArray<byte>(File.ReadAllBytes(path)),false)){Object.Destroy(tex);continue;}
-         tex.name="MP stock "+name;tex.wrapMode=TextureWrapMode.Repeat;tex.filterMode=FilterMode.Trilinear;owned.Add(tex);
+         var tex=MpAcquireLookTexture(id,key,path,"MP stock "+name);if(tex==null)continue;
          foreach(var b in bindings)b.mat.SetTexture(b.prop,tex);
          mpAppliedLooks[id]=(applied??"")+";"+key;
-         L.LogInfo("MP_APPEARANCE_STOCK "+name);
+         L.LogInfo("MP_APPEARANCE_STOCK "+name);return;
        }catch(Exception){L.LogWarning("MP_APPEARANCE_STOCK_FAILED");}
      }
    }
@@ -164,20 +197,17 @@ public sealed partial class MenuPlugin {
        continue;
      }
      try{
-       if(new FileInfo(path).Length>32*1024*1024)continue;
-       var bytes=File.ReadAllBytes(path);if(Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant()!=hash)continue;
        var bindings=new List<(Material mat,string prop)>();
        foreach(var mat in materials){
          if(mat==null)continue;
+         if(mat.name=="MP generated sport "+slot){var prop=MpSportTextureProperty(mat);if(prop!=null)bindings.Add((mat,prop));continue;}
          if(mat.name=="MP independent cloth "+slot&&mat.HasProperty("_BaseMap")){bindings.Add((mat,"_BaseMap"));continue;}
          foreach(var prop in mat.GetTexturePropertyNames()){
            var old=mat.GetTexture(prop);if(old!=null&&(IsTarget(old,targets[slot])||old.name.StartsWith("JibbersMenu/"+slot+"/",StringComparison.Ordinal)))bindings.Add((mat,prop));
          }
        }
        if(bindings.Count==0){mpAppliedLooks[id]=(done??"")+";"+key;L.LogWarning("MP_APPEARANCE_NO_BINDING "+slot);continue;}
-       var tex=new Texture2D(2,2,TextureFormat.RGBA32,true);
-       if(!ImageConversion.LoadImage(tex,new Il2CppStructArray<byte>(bytes),false)||tex.width>4096||tex.height>4096){Object.Destroy(tex);continue;}
-       tex.name="MP remote "+slot;tex.wrapMode=TextureWrapMode.Repeat;tex.filterMode=FilterMode.Trilinear;owned.Add(tex);
+       var tex=MpAcquireLookTexture(id,key,path,"MP remote "+slot,hash);if(tex==null)continue;
        foreach(var binding in bindings){
          binding.mat.SetTexture(binding.prop,tex);
          // Native cloth and URP Lit do not necessarily interpret tint identically.
@@ -189,13 +219,13 @@ public sealed partial class MenuPlugin {
          }
        }
        mpAppliedLooks[id]=(done??"")+";"+key;
-       L.LogInfo($"MP_APPEARANCE_APPLIED {slot} mod={mid} bindings={bindings.Count}");
+       L.LogInfo($"MP_APPEARANCE_APPLIED {slot} mod={mid} bindings={bindings.Count}");return;
      }catch(Exception){L.LogWarning("MP_APPEARANCE_APPLY_FAILED "+slot);}
    }
  }
  static void MpReleaseLook(int id){
    mpAppliedLooks.Remove(id);
-   if(mpLookTextures.Remove(id,out var list))foreach(var t in list)if(t!=null)Object.Destroy(t);
+   if(mpLookTextures.Remove(id,out var list))foreach(var key in list.Keys)mpTextureCache.Release(key);
  }
  static Il2CppReferenceArray<Material> MpCloneMaterials(Il2CppReferenceArray<Material> source,List<Material> owned){
    var result=new Il2CppReferenceArray<Material>(source.Length);
