@@ -42,7 +42,7 @@ public sealed partial class MenuPlugin {
   Add("CATEGORY  /  "+filters[filter]+"   [click to cycle]",()=>{filter=(filter+1)%filters.Length;index=scroll=0;});
   Add("SEARCH  /  "+(searching?"TYPE NOW: ":"")+(search==""?"All names":search),()=>{searching=!searching;message=searching?"Type to filter; Enter or Esc to finish.":"Search filter applied.";});
   Add("REFRESH  /  "+online.Count+" catalog items",()=>StartStoreJob("browse",0));
-  Add("API KEY  /  set or change securely",()=>StartStoreJob("configure-key",0));
+  Add("LAUNCHER KEY  /  check shared credential",()=>StartStoreJob("configure-key",0));
   var matches=online.Where(x=>(filters[filter]=="All"||x.kind==filters[filter])&&(search==""||(x.name+" "+x.tags+" "+x.id).Contains(search,StringComparison.OrdinalIgnoreCase)));
   foreach(var item in matches){var x=item;Add((x.downloaded?"OWNED  /  ":"GET  /  ")+x.name,()=>{if(x.downloaded){message="Already downloaded. Use Skins or Maps.";}else StartStoreJob("download",x.id);});}
  }
@@ -69,8 +69,8 @@ public sealed partial class MenuPlugin {
   psi.Environment["PYTHONPATH"]=Path.Combine(Environment.GetEnvironmentVariable("JIBBERS_STUDIO_APP")!,"pylibs");
   foreach(var key in new[]{"MODIO_KEY","MODIO_API_KEY","JIBBERS_MODIO_KEY"})psi.Environment.Remove(key);
   storeProcess=Process.Start(psi)??throw new InvalidOperationException("Could not start downloader.");
-  if(action=="configure-key")AllowSetForegroundWindow((uint)storeProcess.Id);
-  message=action=="configure-key"?"API key dialog opened. Alt+Tab if needed.":action=="browse"?"Refreshing mod.io catalog...":"Downloading and verifying...";
+  // Credentials are configured only in the launcher.
+  message=action=="configure-key"?"Checking shared launcher credential...":action=="browse"?"Refreshing mod.io catalog...":"Downloading and verifying...";
   L.LogInfo("MENU_STORE_START "+action+" "+id);
  }
  static void StoreTick(){

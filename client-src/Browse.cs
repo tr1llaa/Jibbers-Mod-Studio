@@ -18,7 +18,7 @@ public sealed partial class MenuPlugin {
  static Text[] categoryTitle=new Text[14],categorySub=new Text[14],controlText=new Text[5],rowStatus=new Text[9];
  static Text? browseHeading,browseSummary;
  static Canvas? menuCanvas;
- static float uiScale=1;
+ static float uiScale=1;static int hybridScreenW=-1,hybridScreenH=-1;
  static List<string> statuses=new();
  static bool InstalledEnabled(string slot)=>installed.TryGetValue(slot,out var item)&&item.ValueKind==JsonValueKind.Object&&(!item.TryGetProperty("enabled",out var en)||en.ValueKind!=JsonValueKind.False);
  static string InstalledName(string slot)=>installed.TryGetValue(slot,out var o)&&o.ValueKind==JsonValueKind.Object&&o.TryGetProperty("name",out var n)?n.GetString()??"Default":"Default";
@@ -117,7 +117,7 @@ public sealed partial class MenuPlugin {
  static void BuildCategorizedStore(){
   var found=StoreItems(storeCategory).Where(e=>TextMatch(e.name+" "+e.tags+" "+e.id)).OrderByDescending(Active).ThenByDescending(e=>e.downloaded).ThenBy(e=>e.name,StringComparer.OrdinalIgnoreCase).ToList();
   foreach(var item in found){var e=item;AddStatus(e.name,Active(e)?"ACTIVE":e.downloaded?(e.kind=="Map"?"DOWNLOADED":"VIEW VARIANTS"):e.kind=="Model"?"GET MODEL":"DOWNLOAD",()=>{if(e.downloaded){if(e.kind=="Map"){message="Open Maps to select this mountain.";return;}skinCategory=storeCategory;skinFamily="";fittingModel=false;skinSearch="";var matches=LocalItems(skinCategory).Where(x=>x.id==e.id).Select(FamilyKey).Distinct().ToArray();if(matches.Length==1)skinFamily=matches[0];Tab(0);message="Select a downloaded skin variant; unsupported models show their reason.";return;}StartStoreJob("download",e.id);});}
-  if(found.Count==0)AddStatus(online.Count==0?"Store empty — set API key or refresh":"No matching mods","",()=>{});
+  if(found.Count==0)AddStatus(online.Count==0?"Store empty — set key in launcher or refresh":"No matching mods","",()=>{});
  }
  static void SelectCategory(int cat){draggingScroll=false;if(tab==0){skinCategory=cat;skinFamily="";fittingModel=false;skinSearch="";}else storeCategory=cat;index=scroll=0;searching=false;message="Select an item.";Refresh();}
  static void BrowseAction(int i){
@@ -142,6 +142,7 @@ public sealed partial class MenuPlugin {
   for(int i=0;i<5;i++){controlBg[i]=Box(tr,"Control",x,219,widths[i],38,card);controlText[i]=Label(controlBg[i].transform,"Control text","",5,0,widths[i]-10,38,15,white,TextAnchor.MiddleCenter);x+=widths[i]+5;}
  }
  static void ScaleMenu(){
+  if(hybridScreenW==Screen.width&&hybridScreenH==Screen.height)return;hybridScreenW=Screen.width;hybridScreenH=Screen.height;
   float scale=Math.Min(1.5f,Math.Min(Screen.width/1280f,Screen.height/840f));panelX=220+(Screen.width/scale-1220)/2;panelY=(Screen.height/scale-760)/2;if(hybridShell!=null)Position(hybridShell.GetComponent<RectTransform>(),panelX-220,panelY,1220,760);
   if(menuCanvas!=null&&Math.Abs(scale-uiScale)>.001f){uiScale=scale;menuCanvas.scaleFactor=uiScale;}
  }
@@ -171,7 +172,7 @@ public sealed partial class MenuPlugin {
   controlText[0].text=(searching?"Type: ":"Search: ")+(Query==""?"All names":Query);
   controlText[1].text=tab==0?(skinFamily.Length>0&&Query.Length==0?"Back":"Clear search"):new[]{"All types","Skins","Models"}[storeKind];
   controlText[2].text=tab==0?"Reset skin":new[]{"All items","Downloaded","Available"}[ownership];
-  controlText[3].text="Refresh";controlText[4].text=tab==0?"Open store":"API key";
+  controlText[3].text="Refresh";controlText[4].text=tab==0?"Open store":"Check key";
   controlBg[0].color=searching?accent:card;
  }
  static bool BrowseClick(float x,float y){

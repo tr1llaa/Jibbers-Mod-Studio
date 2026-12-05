@@ -24,7 +24,7 @@ public sealed partial class MenuPlugin {
  static void MpSessionRows(){
    Add("BACK  /  multiplayer",()=>{mpBrowsingSessions=false;index=scroll=0;});
    Add("REFRESH  /  active sessions",MpBrowseSessions);
-   foreach(var room in mpRooms)Add(room.map_name+"  /  "+room.players+"/"+room.capacity+" riders"+(room.players>=room.capacity?"  FULL":""),()=>MpSelectSession(room));
+   foreach(var room in mpRooms)AddStatus(room.map_name,room.players+"/"+room.capacity+"  "+(room.players>=room.capacity?"FULL":"JOIN"),()=>MpSelectSession(room));
    if(mpRooms.Length==0)Add("No sessions listed",()=>{message="Refresh to find active rooms." ;});
  }
  static void MpBrowseSessions(){

@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using UnityEngine;
 public sealed partial class MenuPlugin {
- sealed record ClothSession(string token,string id,string key,CancellationToken ct);
+ sealed record ClothSession(string token,string id,string key,CancellationToken ct,MultiplayerProtocol.RelayEndpoint endpoint);
  sealed record ClothFetch(string peer,string hash,byte[] bytes);
  static ClothSession? mpClothSession,mpClothSeen;
  static Task<string>? mpClothUpload;
@@ -28,9 +28,9 @@ public sealed partial class MenuPlugin {
  static async Task<T> MpWithAsset<T>(ClothSession session,Func<SslStream,CancellationToken,Task<T>> work){
    using var deadline=CancellationTokenSource.CreateLinkedTokenSource(session.ct);deadline.CancelAfter(20000);
    var ct=deadline.Token;
-   using var tcp=new TcpClient();await tcp.ConnectAsync(MpHost,47646,ct);tcp.NoDelay=true;
-   using var ssl=new SslStream(tcp.GetStream(),false,(_,cert,_,errors)=>MpVerify(cert,errors));
-   await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost=MpHost,EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13},ct);
+   using var tcp=new TcpClient();await tcp.ConnectAsync(session.endpoint.Host,session.endpoint.Port,ct);tcp.NoDelay=true;
+   using var ssl=new SslStream(tcp.GetStream(),false,(_,cert,_,errors)=>MpVerify(cert,errors,session.endpoint.Pin));
+   await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost=session.endpoint.Host,EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13},ct);
    return await work(ssl,ct);
  }
  static Task<string> MpUploadCloth(ClothSession session,byte[] bytes)=>MpWithAsset(session,async(ssl,ct)=>{
@@ -80,6 +80,7 @@ public sealed partial class MenuPlugin {
    }
    if(mpClothUpload==null&&Time.realtimeSinceStartup>=mpClothCaptureAt){
      var hips=MpFindRider();string key=MpLocalGarments()+"|"+MpLocalLook()+"|"+(clothSessionChoice?.choice??"");
+     mpClothCaptureAt=Time.realtimeSinceStartup+1;
      if(hips!=null&&key!=mpClothLocalKey){
        mpClothCaptureAt=Time.realtimeSinceStartup+6;
        try{

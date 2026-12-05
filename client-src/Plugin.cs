@@ -96,7 +96,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   if(tab==0){
    BuildSkinRows();
   }else if(tab==1){
-   foreach(var e in entries.Where(e=>e.kind=="map")){var x=e;Add((e.name==currentMap?"ACTIVE  /  ":"MAP  /  ")+e.name,()=>SwitchMap(x));}
+   foreach(var e in entries.Where(e=>e.kind=="map").OrderByDescending(e=>e.name==currentMap)){var x=e;AddStatus(e.name,e.name==currentMap?"ACTIVE":"TRAVEL / RESTART",()=>SwitchMap(x));}
    Add("REFRESH  /  local library",()=>{LoadCatalog();Refresh();});
   }else if(tab==2){
    HybridPhysicsRows();
@@ -112,7 +112,7 @@ public sealed partial class MenuPlugin : BasePlugin {
    Add(mpPreviewEnabled?"HIDE / local rider preview":"PREVIEW / remote rider model",MpTogglePreview);
    Add("RELOAD  /  library and loadout",()=>{LoadCatalog();Refresh();});
    Add("DIAGNOSTICS  /  inspect active gear bindings",DumpGear);
-   Add("NATIVE TWEAKS  /  force menu build + F4 toggle",TweakForce);
+   Add("PHYSICS  /  native tuning",()=>{hybridGroup=1;Tab(2);});
    Add("RESET  /  saved cosmetic overrides",()=>{ResetSavedCosmetics();ResetPhysics();});
    Add("CLOSE  /  return to riding",Toggle);
   }
@@ -130,7 +130,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   desc!.text=$"{currentMap}   /   {HybridNames[tab]}";
   footer!.text=$"{message}\nMouse wheel / scrollbar / page buttons  |  F8 close  |  Arrow keys optional   |   {Math.Min(index+1,labels.Count)}/{labels.Count}";
  }
- static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+9)%9;hybridDrag=-1;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key, then refresh.";}Refresh();}
+ static void Tab(int v){skyPage=false;draggingScroll=false;tab=(v+9)%9;hybridDrag=-1;tweakCategory=-1;index=scroll=0;confirm="";searching=false;mpEditingName=false;message="Select an item.";if(tab==3){LoadStore();if(online.Count==0)message="Set your mod.io API key in launcher Settings, then refresh.";}Refresh();}
  static void Toggle(){draggingScroll=false;open=!open;confirm="";mpEditingName=false;if(hybridShell!=null)hybridShell.SetActive(open);hybridDrag=-1;if(open){oldCursor=Cursor.visible;oldLock=Cursor.lockState;Refresh();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;}else{Cursor.lockState=oldLock;Cursor.visible=oldCursor;}}
  static void InvokeRow(){if(index<0||index>=actions.Count)return;try{actions[index]();}catch(Exception e){message="Failed: "+e.Message;L.LogError(e);}Refresh();}
  static void Click(IntPtr wnd){
@@ -149,11 +149,11 @@ public sealed partial class MenuPlugin : BasePlugin {
    StoreTick();SceneTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
    if(pid!=(uint)Environment.ProcessId){hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    if(Press(0x77)){if(placerArmed)PlacerExit();Toggle();inputAfter=Time.realtimeSinceStartup+.35f;L.LogInfo("MENU_TOGGLE "+open);}
-   if(!placerArmed)TweakTick();
+
    if(!open){if(placerArmed){PlacerTick();return;}foreach(var k in new[]{0x25,0x27,0x26,0x28,0x0D,0x01})Press(k);return;}
    if(Time.realtimeSinceStartup<inputAfter)return;
    if(IsBrowse&&searching){if(Press(0x01)){searching=false;Click(wnd);Refresh();return;}if(SearchTick())return;}else if(IsBrowse)SearchTick();
-   if(MpNameTick())return; HybridDragTick(wnd); if(hybridDrag>=0)return; MouseScrollTick(wnd);
+   if(MpNameTick())return;if(HybridGallery){if(Press(0x01))Click(wnd);if(Press(0x1B)){skyPage=false;Refresh();}return;} HybridDragTick(wnd); if(hybridDrag>=0)return; MouseScrollTick(wnd);
    if(IsBrowse&&Press(0xDB))SelectCategory((Category+(tab==0?12:13))%(tab==0?13:14));
    if(IsBrowse&&Press(0xDD))SelectCategory((Category+1)%(tab==0?13:14));
    if(Press(0x21)){index=Math.Max(0,index-9);Refresh();}
@@ -183,7 +183,7 @@ public sealed partial class MenuPlugin : BasePlugin {
   for(int i=0;i<3;i++)g[i]=origG[i]*gravity;
   message=$"MuJoCo gravity: {gravity:0.00}x (session only).";L.LogInfo($"MENU_GRAVITY {g[0]} {g[1]} {g[2]}");
  }
- static void ResetPhysics(){SetSpeed(speedBase);SetGravity(1);message="Original physics restored.";L.LogInfo("MENU_PHYSICS_RESET");}
+ static void ResetPhysics(){SetSpeed(speedBase);SetGravity(1);TweakRestoreAll();message="Original physics restored.";L.LogInfo("MENU_PHYSICS_RESET");}
  static void ResetSkin(string slot){
   if(slot=="top")ResetClothArt();
   RigidReset(slot);

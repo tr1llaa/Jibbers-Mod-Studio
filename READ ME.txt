@@ -1,0 +1,28 @@
+JIBBERS MOD STUDIO v0.4.15 - PUBLIC MULTIPLAYER
+1. Install the compatible Jibbers Demo through Steam.
+2. Extract this entire ZIP into a new folder. Do not run from inside the ZIP.
+3. Close any previous Jibbers game and launcher. Run Start Mod Studio.cmd.
+4. Wait for the initial setup. Select a mountain and Start multiplayer, or open
+   Multiplayer Sessions, refresh, select a populated session and Join.
+5. F8 opens the in-game menu. Optional: enter your own mod.io API key once in
+   launcher Settings for custom maps and cosmetics.
+No beta code, access file, VPN, or manual server configuration required.
+Auto-updates: close the game, then reopen the launcher. The signed update
+channel validates each release before installation; existing maps, skins,
+settings and credentials remain in the shared user profile.
+Public server capacity: eight riders per map room, 64 riders total.
+Day/night and physics settings remain local. Object placement is offline-only.
+This is an experimental community mod, not an official multiplayer release.
+No original game files are included. Developer permission for Demo multiplayer
+modding was reported by the project owner. Follow the game's applicable terms.
+
+
+Performance update 2: persistent appearance changes are debounced; texture loading is staggered. Movement update rate unchanged. Restart launcher with game closed to get future signed updates.
+
+
+Performance update 3: reuse textures and exact clothing meshes, repair missing equipment without full rider reconstruction, and reduce native geometry processing overhead. No reduction in movement update rate or intended visual detail. Restart launcher with game closed for signed updates.
+
+Map download hotfix: approved maps with missing mod.io MD5 can download using official HTTPS, exact size, ZIP integrity and local SHA256 cache checks. Published MD5 checks remain enforced.
+
+
+Stage 4: staggered avatar reconstruction and experimental native ski/board mesh synchronisation. Both players need the updated client. Existing map fixes retained.

@@ -7,9 +7,9 @@ public sealed partial class MenuPlugin {
  static readonly string[] hybridGlyph={"◇","△","≡","▤","◎","⚙","⌂","☼","□"};
  static readonly Image[] hybridNav=new Image[9],hybridGroupBg=new Image[5],hybridTrack=new Image[9],hybridFill=new Image[9],hybridKnob=new Image[9],hybridReset=new Image[9];
  static readonly Text[] hybridValue=new Text[9];
- static Text? hybridHero,hybridSession;
+ static Text? hybridHero,hybridSession,hybridSection;
  static int hybridGroup,hybridDrag=-1;static float hybridLastWrite=float.NaN,hybridWriteTime;
- static readonly string[] hybridGroups={"General","Movement","Equipment","Advanced","All tweaks"};
+ static readonly string[] hybridGroups={"General","Native tuning","Equipment","Movement","Advanced"};
  sealed class HybridSlider {public float Min,Max,Default;public Func<float> Read=null!;public Action<float> Write=null!;public bool Enabled=true;}
  static readonly Dictionary<int,HybridSlider> hybridSliders=new();
  static void CreateHybrid(){
@@ -36,7 +36,7 @@ public sealed partial class MenuPlugin {
   string[] titles={"Join a session","Change map","Customise rider","Tune physics"};
   string[] glyphs={"◎","△","◇","≡"};
   for(int i=0;i<4;i++){var b=Box(h,"Quick action",22+i*241,410,230,125,card);Label(b.transform,"Icon",glyphs[i],0,10,230,54,35,new Color(.70f,.60f,1,1),TextAnchor.MiddleCenter);Label(b.transform,"Action",titles[i],0,69,230,40,19,white,TextAnchor.MiddleCenter);}
-  HybridCreateWorld();
+  hybridSection=Label(panel!.transform,"Section context","",22,98,956,40,17,muted);HybridCreateWorld();
   Label(h,"Other title","Explore more",22,550,900,32,22,white);
   string[] more={"World & skyboxes","Object editor","Community content"};
   for(int i=0;i<3;i++){var b=Box(h,"More action",22+i*321,594,310,51,card);Label(b.transform,"Title",more[i],0,0,310,51,17,white,TextAnchor.MiddleCenter);}
@@ -47,45 +47,39 @@ public sealed partial class MenuPlugin {
   Add(name,()=>{if(enabled)write(Math.Clamp(read()+(max-min)*.05f,min,max));else message="Control unavailable in this scene.";});
  }
  static void HybridPhysicsRows(){
-  if(hybridGroup==0){HybridAddSlider("Time scale",.25f,1.75f,speedBase,()=>speed,SetSpeed);HybridAddSlider("Gravity",.2f,2f,1f,()=>gravity,SetGravity,gravReady);Add("Restore original simulation physics",ResetPhysics);Add("Restore native tweak defaults",TweakRestore);return;}
-  if(hybridGroup==4){TweakRows();return;}
-  for(int i=0;i<TweakDefs.GetLength(0);i++){
-   string g=TweakDefs[i,0],pr=TweakDefs[i,1],name=TweakDefs[i,2];
-   int group=g=="SteeringTweak"||g=="OnFootTweak"||g=="JumpTweak"?1:g=="SkiTweak"?2:3;
-   if(group!=hybridGroup)continue;var tw=TweakGet(g);if(tw==null)continue;
-   try{float cur=TweakRead(tw,pr);if(!float.IsFinite(cur)||cur<0)continue;string key=TKey(g,pr);if(key=="")continue;float def=tweakOrig.TryGetValue(key,out var orig)?orig:cur;
-    if(def<=0){Add(name+"  /  zero baseline",()=>{message="Use All tweaks for original controls.";});continue;}
-    float max=Math.Min(1000000f,Math.Max(def*2f,cur));
-    HybridAddSlider(name,0,max,def,()=>TweakRead(tw,pr),v=>{if(TKey(g,pr)!=key){message="Rider changed; refresh and retry.";return;}if(!tweakOrig.ContainsKey(key))tweakOrig[key]=def;TweakProp(tw,pr)!.SetValue(tw,Math.Clamp(v,0,max));message=name+" set to "+v.ToString("0.###");L.LogInfo("HYBRID_TWEAK "+g+"."+pr+" "+v);});
-   }catch(Exception e){L.LogWarning("HYBRID_BIND "+e.Message);}
+  tweakRowsByIndex.Clear();
+  if(hybridGroup==0){HybridAddSlider("Time scale",.25f,1.75f,speedBase,()=>speed,v=>{if(TweakEditable)SetSpeed(v);},TweakEditable);HybridAddSlider("Gravity",.2f,2f,1f,()=>gravity,v=>{if(TweakEditable)SetGravity(v);},gravReady&&TweakEditable);Add("Restore original simulation physics",ResetPhysics);Add("Restore native tweak defaults",TweakRestore);return;}
+  TweakRows();
+  foreach(var row in tweakRowsByIndex){
+   var f=row.Value;if(!TweakRead(f,out var b,out var value)||b==null||value==null){statuses[row.Key]="UNAVAILABLE";continue;}
+   if(value is float cur){var range=TweakRange(f,(float)b.Baseline);if(range.hi<=range.lo)continue;hybridSliders[row.Key]=new HybridSlider{Min=range.lo,Max=range.hi,Default=(float)b.Baseline,Enabled=TweakEditable,Read=()=>TweakRead(f,out _,out var v)&&v is float x?x:float.NaN,Write=v=>{if(TweakWrite(f,v)){tweakPreset=-1;message=TweakTitle(f.Name)+": "+v.ToString("0.######");}}};}
+   else{statuses[row.Key]=value is bool on?(on?"ON":"OFF"):value.ToString()??"";}
   }
-  if(hybridGroup==3){Add("Toggle landing assistant",()=>TweakToggle("LandingAssistantTweak","assist"));Add("Toggle takeoff stabilizer",()=>TweakToggle("TakeoffStabilizerTweak","enabled"));Add("Toggle butter spin",()=>TweakToggle("SteeringTweak","butterSpin"));}
-  Add("Restore native tweak defaults",TweakRestore);
  }
  static void HybridLayout(){
   head!.text=HybridNames[tab];head.fontSize=32;
   for(int i=0;i<9;i++)hybridNav[i].color=i==tab?accent:new Color(.07f,.085f,.13f,1);
-  for(int i=0;i<5;i++){hybridGroupBg[i].gameObject.SetActive(tab==2);hybridGroupBg[i].color=i==hybridGroup?accent:card;}
-  hybridHome!.SetActive(tab==6);
+  for(int i=0;i<5;i++){hybridGroupBg[i].gameObject.SetActive(tab==2&&i<2);hybridGroupBg[i].color=i==hybridGroup?accent:card;}
+  hybridHome!.SetActive(tab==6);hybridSection!.gameObject.SetActive(!HybridGallery&&(tab==1||tab==4||tab==7||tab==8||tab==5));hybridSection.text=tab==1?"INSTALLED MOUNTAINS  •  select a map to travel":tab==4?(mpBrowsingSessions?"AVAILABLE SESSIONS   /   MAP                                     OCCUPANCY":"CURRENT SESSION  •  join, leave or browse other mountains"):tab==7?"ENVIRONMENT  •  lighting and custom skies":tab==8?"CREATIVE TOOLS  •  solo map editing":"SYSTEM  •  maintenance and diagnostics";
  }
  static void HybridPaint(){
   bool home=tab==6;
-  if(home){hybridHero!.text=currentMap;hybridSession!.text="Local library  •  "+entries.Count+" items";scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);}
+  if(home){hybridHero!.text=currentMap;lock(mpLock)hybridSession!.text=mpStatus+"  •  "+mpPeers.Length+" other riders  •  "+entries.Count+" library items";scrollTrack!.gameObject.SetActive(false);scrollThumb!.gameObject.SetActive(false);}
   prevButton!.gameObject.SetActive(!home);nextButton!.gameObject.SetActive(!home);pageLabel!.gameObject.SetActive(!home);
-  for(int i=0;i<9;i++){int k=scroll+i;bool show=!home&&tab==2&&hybridSliders.TryGetValue(k,out var sl);if(home)rowbg[i].gameObject.SetActive(false);
+  for(int i=0;i<9;i++){int k=scroll+i;bool show=!home&&(tab==2||tab==7)&&hybridSliders.TryGetValue(k,out var sl);if(home)rowbg[i].gameObject.SetActive(false);
    hybridTrack[i].gameObject.SetActive(show);hybridFill[i].gameObject.SetActive(show);hybridKnob[i].gameObject.SetActive(show);hybridValue[i].transform.parent.gameObject.SetActive(show);hybridReset[i].gameObject.SetActive(show);
-   if(!show)continue;var a=hybridSliders[k];float v;try{v=a.Read();}catch{v=float.NaN;}
-   float frac=float.IsFinite(v)?Mathf.Clamp01((v-a.Min)/(a.Max-a.Min)):0;Position(hybridFill[i].rectTransform,414,20,Math.Max(1,330*frac),6);Position(hybridKnob[i].rectTransform,408+330*frac,15,12,16);hybridValue[i].text=a.Enabled&&float.IsFinite(v)?v.ToString("0.###"):"Unavailable";rows[i].text=labels[k];Position(rows[i].rectTransform,13,0,394,46);
+   if(!show){if(!IsBrowse)Position(rows[i].rectTransform,12,0,906,46);if((tab==1||tab==4||tab==2&&hybridGroup==1)&&k<statuses.Count&&statuses[k].Length>0){rowStatus[i].gameObject.SetActive(true);rows[i].rectTransform.sizeDelta=new Vector2(690,46);}continue;}var a=hybridSliders[k];float v;try{v=a.Read();}catch{v=float.NaN;}
+   float frac=float.IsFinite(v)?Mathf.Clamp01((v-a.Min)/(a.Max-a.Min)):0;Position(hybridFill[i].rectTransform,414,20,Math.Max(1,330*frac),6);Position(hybridKnob[i].rectTransform,408+330*frac,15,12,16);hybridValue[i].text=a.Enabled&&float.IsFinite(v)?v.ToString("0.######"):"Unavailable";rows[i].text=labels[k];Position(rows[i].rectTransform,13,0,394,46);
   }
   HybridWorldPaint();
  }
  static bool HybridClick(float x,float y){
   if(x>=-208&&x<-12&&y>=94&&y<94+9*53){int i=(int)((y-94)/53);if((y-94)%53<45)Tab(hybridOrder[i]);return true;}
-  if(tab==2&&y>=98&&y<138&&x>=22&&x<978){hybridGroup=Math.Clamp((int)((x-22)/191),0,4);index=scroll=0;hybridDrag=-1;Refresh();return true;}
+  if(tab==2&&y>=98&&y<138&&x>=22&&x<404){hybridGroup=Math.Clamp((int)((x-22)/191),0,1);tweakCategory=-1;index=scroll=0;hybridDrag=-1;Refresh();return true;}
   if(tab==6){if(y>=410&&y<535&&x>=22&&x<978){index=Math.Clamp((int)((x-22)/241),0,3);InvokeRow();return true;}if(y>=594&&y<645&&x>=22&&x<978){index=4+Math.Clamp((int)((x-22)/321),0,2);InvokeRow();return true;} }
-  if(tab==2&&y>=156&&y<156+9*51){int r=(int)((y-156)/51),k=scroll+r;if(hybridSliders.TryGetValue(k,out var a)&&a.Enabled){if(x>=22+872&&x<22+915){a.Write(a.Default);Refresh();return true;}if(x>=22+402&&x<=22+756){hybridDrag=k;hybridLastWrite=float.NaN;hybridWriteTime=0;HybridSetDrag(x);return true;}}}
+  if((tab==2||tab==7&&!skyPage)&&y>=156&&y<156+9*51){int r=(int)((y-156)/51),k=scroll+r;if(hybridSliders.TryGetValue(k,out var a)&&a.Enabled){if(x>=22+872&&x<22+915){try{if(tab!=2||TweakEditable)a.Write(a.Default);}catch(Exception e){message="Reset failed: "+e.Message;}Refresh();return true;}if(x>=22+402&&x<=22+756){hybridDrag=k;hybridLastWrite=float.NaN;hybridWriteTime=0;HybridSetDrag(x);return true;}}}
   return false;
  }
- static void HybridSetDrag(float x){if(!hybridSliders.TryGetValue(hybridDrag,out var a)||!a.Enabled)return;float v=Mathf.Lerp(a.Min,a.Max,Mathf.Clamp01((x-436)/330));v=Mathf.Round(v*1000)/1000;if(v==hybridLastWrite||Time.realtimeSinceStartup<hybridWriteTime)return;hybridLastWrite=v;hybridWriteTime=Time.realtimeSinceStartup+.05f;try{a.Write(v);HybridPaint();}catch(Exception e){hybridDrag=-1;message="Slider unavailable: "+e.Message;L.LogWarning("HYBRID_SLIDER "+e.Message);}}
- static void HybridDragTick(IntPtr wnd){if(hybridDrag<0)return;if(!Held(1)){if(MenuPoint(wnd,out var finalX,out _)){hybridWriteTime=0;HybridSetDrag(finalX);}hybridDrag=-1;Refresh();return;}if(MenuPoint(wnd,out var x,out _))HybridSetDrag(x);}
+ static void HybridSetDrag(float x){if((tab==2&&!TweakEditable)||!hybridSliders.TryGetValue(hybridDrag,out var a)||!a.Enabled)return;float v=Mathf.Lerp(a.Min,a.Max,Mathf.Clamp01((x-436)/330));if(hybridGroup==0)v=Math.Clamp(Mathf.Round(v*1000)/1000,a.Min,a.Max);if(v==hybridLastWrite||Time.realtimeSinceStartup<hybridWriteTime)return;hybridLastWrite=v;hybridWriteTime=Time.realtimeSinceStartup+.05f;try{a.Write(v);HybridPaint();}catch(Exception e){hybridDrag=-1;message="Slider unavailable: "+e.Message;L.LogWarning("HYBRID_SLIDER "+e.Message);}}
+ static void HybridDragTick(IntPtr wnd){if(hybridDrag<0)return;if(tab==2&&!TweakEditable){hybridDrag=-1;Refresh();return;}if(!Held(1)){if(MenuPoint(wnd,out var finalX,out _)){hybridWriteTime=0;HybridSetDrag(finalX);}hybridDrag=-1;Refresh();return;}if(MenuPoint(wnd,out var x,out _))HybridSetDrag(x);}
 }

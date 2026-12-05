@@ -29,6 +29,8 @@ public sealed partial class MenuPlugin {
  }
  static void HybridWorldRows(){
   Add("Skybox gallery  /  select a panorama",()=>{skyPage=true;hybridSkyAdvanced=false;index=scroll=0;});
+  bool ready=dayEnabled&&dayEnv!=null&&!dayFailed&&float.IsFinite(dayEnv.dayNightT)&&dayEnv.dayNightT>=0&&dayEnv.dayNightT<=1;
+  HybridAddSlider("Native time phase",0,1,Math.Clamp(dayBaseT,0,1),()=>dayPendingT??(dayEnv!=null?dayEnv.dayNightT:0),v=>{if(dayEnabled&&dayEnv!=null&&!dayFailed){dayPendingT=Mathf.Clamp(v,0,.9999f);dayHold=true;message="Native phase requested (paused).";}},ready);
   DayNightRows();
  }
  static void HybridWorldPaint(){

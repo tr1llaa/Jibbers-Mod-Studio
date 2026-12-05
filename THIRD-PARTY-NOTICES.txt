@@ -1,0 +1,33 @@
+JIBBERS MOD STUDIO — third-party components
+
+Unofficial offline modding tool. Not affiliated with Jibbers, Valve, or mod.io.
+No original Jibbers game binaries, game data, downloaded mods, or personal
+credentials are included. A compatible legitimate Steam installation is required.
+
+Bundled components:
+- CPython 3.14: Python Software Foundation license and third-party notices
+  in the installer's python/LICENSE.txt. https://www.python.org/
+- tpk_ar 0.2.4: MIT; original source and license retained under pylibs.
+  https://pypi.org/project/tpk-ar/0.2.4/
+- Il2CppInterop Runtime, Common and HarmonySupport 1.6.0, built unmodified
+  from d4535df0840963916a6bd2df2d935453e035b9eb, LGPL-3.0-only.
+  License: licenses/Il2CppInterop-LGPL-3.0.txt.
+  Corresponding source (including upstream build scripts):
+  https://github.com/tr1llaa/Jibbers-Mod-Studio/releases/download/v0.4.0/Il2CppInterop-source-d4535df.zip
+  Upstream: https://github.com/BepInEx/Il2CppInterop/tree/d4535df0840963916a6bd2df2d935453e035b9eb
+  These libraries are separate dynamically loaded DLLs. Users may replace
+  them with compatible modified versions; no restriction on reverse engineering
+  for debugging modifications to the LGPL libraries is imposed by this tool.
+- TerraFX.Interop.Windows 10.0.22621.2: MIT; license in licenses/TerraFX-MIT.txt.
+  https://github.com/terrafx/terrafx.interop.windows/tree/fadce5a41fa5e6f0282e80e96f033d0a2c130991
+
+First launch downloads verified, version-pinned dependencies from their own
+upstream servers (not distributed in this installer):
+- BepInEx 6 bleeding-edge build 793, with its upstream UnityDoorstop and
+  CoreCLR runtime. https://builds.bepinex.dev/projects/bepinex_be
+- PyPI wheels for archspec, astc_encoder_py, attrs, brotli, etcpak, fsspec,
+  lz4, numpy, pillow, texture2ddecoder and UnityPy. See dependencies.json.
+  UnityPy's optional audio conversion is disabled locally; FMOD is not shipped.
+
+Mod browsing uses the mod.io API. Users supply their own API key, stored
+locally with Windows DPAPI. Terms: https://mod.io/legal/apiterms

@@ -9,13 +9,26 @@ public sealed partial class MenuPlugin {
    public readonly Vector3 pos;
    public readonly Quaternion rot;
    public readonly string? rig; public readonly Dictionary<uint,(Vector3 p,Quaternion q)> bones;
-   public MpSample(Pose p,double t){time=t;pos=new(p.position[0],p.position[1],p.position[2]);rot=new(p.rotation[0],p.rotation[1],p.rotation[2],p.rotation[3]);rig=p.rig2??p.rig;bones=MpDecodeRig(rig);}
+   public MpSample(Pose p,double t,MpSample? previous=null){time=t;pos=new(p.position[0],p.position[1],p.position[2]);rot=new(p.rotation[0],p.rotation[1],p.rotation[2],p.rotation[3]);rig=p.rig2??p.rig;bones=previous!=null&&previous.rig==rig?previous.bones:MpDecodeRig(rig);}
  }
  sealed class MpTrack {
    public readonly List<MpSample> frames=new();
    public Peer? last; public double interval=.12,jitter=.03,playout=double.NaN,lastRender;
    double sourceOffset=double.NaN,lastSource=double.NaN,lastArrival;
    public Text? label;
+   public readonly MultiplayerProtocol.VisualChangeGate visualGate=new();
+   public float nextAppearance,nextGarments,nextBuildAttempt;
+   public string? displayedLook;
+   public Peer? visualKeyPeer;
+   public string visualKey="";
+   public string VisualKey(Peer peer){
+     if(!ReferenceEquals(visualKeyPeer,peer)){
+       visualKeyPeer=peer;
+       var pose=peer.pose!;
+       visualKey=MpVisualKey(pose.rig2??pose.rig,pose.parts,pose.look);
+     }
+     return visualKey;
+   }
    public void Push(Peer peer){
      if(ReferenceEquals(last,peer))return;
      var previousPeer=last;last=peer;
@@ -35,7 +48,7 @@ public sealed partial class MenuPlugin {
        if(frames.Count>0)sampleTime=Math.Max(frames[^1].time+.0001,sampleTime);
        lastSource=sender;lastArrival=arrival;
      }
-     var sample=new MpSample(peer.pose,sampleTime);
+     var sample=new MpSample(peer.pose,sampleTime,frames.Count==0?null:frames[^1]);
      if(frames.Count>0){
        var previous=frames[^1];if(sample.time<=previous.time)return;
        double elapsed=sample.time-previous.time;

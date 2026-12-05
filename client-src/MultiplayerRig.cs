@@ -15,11 +15,11 @@ public sealed partial class MenuPlugin {
  static readonly Dictionary<int,string> mpVisualRigKeys=new();
  static readonly Dictionary<int,float> mpVisualRetry=new();
  static string MpRigKey(IEnumerable<uint> ids)=>string.Join(",",ids.OrderBy(x=>x));
- static bool MpRigNeedsRebuild(GameObject go,string? frame,string? parts,string? look){
+ static bool MpRigNeedsRebuild(GameObject go,string? frame,string visualKey){
    if(frame==null)return false;
    var id=go.GetInstanceID();
    if(!mpRigTargets.ContainsKey(id)&&mpVisualRetry.TryGetValue(id,out var retry)&&Time.realtimeSinceStartup>=retry&&MpFindRider()!=null)return true;
-   return mpVisualRigKeys.TryGetValue(id,out var key)&&key!=MpVisualKey(frame,parts,look);
+   return mpVisualRigKeys.TryGetValue(id,out var key)&&key!=visualKey;
  }
  static uint MpBoneId(Transform t,Transform root){
    var path=t.name+"#"+t.GetSiblingIndex();
@@ -40,7 +40,7 @@ public sealed partial class MenuPlugin {
  }
  static bool MpRigSource(Transform hips){
    if(mpRigHips==hips&&mpRigController!=null&&mpRigSources.Count>0&&Time.realtimeSinceStartup<mpRigRescan)return true;
-   mpRigRescan=Time.realtimeSinceStartup+.75f;
+   mpRigRescan=Time.realtimeSinceStartup+1.5f;
    mpRigHips=hips;mpRigController=hips.GetComponentInParent<RagdollController>();mpRigSources.Clear();mpStableSources.Clear();
    if(mpRigController==null)return false;
    var root=mpRigController.transform;
@@ -53,8 +53,10 @@ public sealed partial class MenuPlugin {
    foreach(var r in mpRigController.GetComponentsInChildren<Renderer>(false)){
      if(r==null||!r.enabled||!r.gameObject.activeInHierarchy||MpIsCustomRigid(r))continue;
      var skin=r.TryCast<SkinnedMeshRenderer>();
-     if(skin!=null){bool body=skin.sharedMesh!=null&&skin.sharedMesh.name=="Body";foreach(var b in skin.bones)Add(b,body?-3:b!=null&&b.name.Contains("QuickRig")?0:1);Add(skin.rootBone,body?-3:0);}
-     Add(r.transform,skin!=null&&skin.sharedMesh!=null&&skin.sharedMesh.name=="Body"?-3:skin!=null?1:2);
+     bool body=skin!=null&&skin.sharedMesh!=null&&skin.sharedMesh.name=="Body";
+     bool sport=skin!=null&&skin.sharedMesh!=null&&skin.sharedMesh.name=="SkiMesh";
+     if(skin!=null){foreach(var b in skin.bones)Add(b,body?-3:sport?-2:b!=null&&b.name.Contains("QuickRig")?0:1);Add(skin.rootBone,body?-3:sport?-2:0);}
+     Add(r.transform,body?-3:sport?-2:skin!=null?1:2);
    }
    foreach(var kv in candidates.OrderBy(x=>x.Value.rank).ThenBy(x=>x.Key).Take(64))mpRigSources[kv.Key]=kv.Value.t;
    foreach(var t in candidates.OrderBy(x=>x.Value.rank).ThenBy(x=>x.Key).Take(MpStableJointLimit).Select(x=>x.Value.t)){var id=MpStableBoneId(t,root);if(!mpStableSources.TryAdd(id,t))L.LogWarning("MP_STABLE_ID_COLLISION "+t.name);}
@@ -73,11 +75,11 @@ public sealed partial class MenuPlugin {
  static string? MpCaptureRig(Transform hips,bool stable=false){
    if(!MpRigSource(hips))return null;
    using var ms=new MemoryStream(MpStableJointLimit*18);using var w=new BinaryWriter(ms);
-   var inv=Quaternion.Inverse(hips.rotation);
+   var inv=Quaternion.Inverse(hips.rotation);var origin=hips.position;
    short Q(float f)=>(short)Math.Clamp(Mathf.RoundToInt(f*32767),-32767,32767);
    foreach(var kv in stable?mpStableSources:mpRigSources){
      var t=kv.Value;if(t==null||!stable&&!t.gameObject.activeInHierarchy)continue;
-     var p=inv*(t.position-hips.position);var q=inv*t.rotation;
+     var p=inv*(t.position-origin);var q=inv*t.rotation;
      if(!float.IsFinite(p.x)||!float.IsFinite(p.y)||!float.IsFinite(p.z)||Math.Abs(p.x)>10||Math.Abs(p.y)>10||Math.Abs(p.z)>10)continue;
      if(!float.IsFinite(q.x)||!float.IsFinite(q.y)||!float.IsFinite(q.z)||!float.IsFinite(q.w))continue;
      w.Write(kv.Key);w.Write((short)Mathf.RoundToInt(p.x*100));w.Write((short)Mathf.RoundToInt(p.y*100));w.Write((short)Mathf.RoundToInt(p.z*100));
@@ -113,6 +115,7 @@ public sealed partial class MenuPlugin {
    return result;
  }
  static void MpInterpolateRig(GameObject go,Dictionary<uint,(Vector3 p,Quaternion q)> a,Dictionary<uint,(Vector3 p,Quaternion q)> b,float t){
+   MpInterpolateSport(go,a,b,t);
    if(!mpRigTargets.TryGetValue(go.GetInstanceID(),out var nodes))return;
 
    foreach(var item in nodes){

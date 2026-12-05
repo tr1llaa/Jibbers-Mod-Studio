@@ -2,10 +2,14 @@
 import ctypes as c
 from ctypes import wintypes as w
 import os
+import tempfile
 from pathlib import Path
-import launcher_profile as lp
-
-FILE=lp.PROFILE/'modio-key.dpapi'
+# Fixed, per-Windows-user location independent of install/version/profile.
+# Do not require a game installation or import game profile code.
+FILE=Path(os.environ['LOCALAPPDATA'])/'JibbersModStudio'/'credentials'/'modio-key.dpapi'
+def legacy_file():
+    home=os.environ.get('JIBBERS_STUDIO_HOME')
+    return Path(home)/'profile'/'modio-key.dpapi' if home else None
 KEYS=('JIBBERS_MODIO_KEY','MODIO_API_KEY','MODIO_KEY')
 class Blob(c.Structure):
     _fields_=[('cbData',w.DWORD),('pbData',c.POINTER(c.c_ubyte))]
@@ -27,22 +31,63 @@ def _crypt(data,encrypt):
 def protect(data):return _crypt(data,True)
 def unprotect(data):return _crypt(data,False)
 
-def save_default(key):
+def _validate(key):
     key=key.strip()
-    if not key or len(key)>256 or not key.isascii() or any(ch.isspace() for ch in key):
+    if not key or len(key)>256 or not key.isascii() or any(ch.isspace() or ord(ch)<33 or ord(ch)>126 for ch in key):
         raise ValueError('Invalid API key format')
+    return key
+
+def _install(blob,replace):
     FILE.parent.mkdir(parents=True,exist_ok=True)
-    tmp=FILE.with_suffix('.new')
-    tmp.write_bytes(protect(key.encode('ascii')))
-    os.replace(tmp,FILE)
-    os.environ[KEYS[0]]=key
-def load_default():
-    if any(os.environ.get(k,'').strip() for k in KEYS):return True
-    if not FILE.is_file():return False
+    fd,tmp=tempfile.mkstemp(prefix='modio-',suffix='.new',dir=FILE.parent)
     try:
-        os.environ[KEYS[0]]=unprotect(FILE.read_bytes()).decode('ascii')
-        return True
-    except (OSError,UnicodeError):return False
+        with os.fdopen(fd,'wb') as f:
+            f.write(blob);f.flush();os.fsync(f.fileno())
+        if replace:os.replace(tmp,FILE)
+        else:
+            # On Windows rename is atomic and refuses an existing destination.
+            # Concurrent migration must never replace a launcher-saved key.
+            try:os.rename(tmp,FILE)
+            except FileExistsError:pass
+    finally:Path(tmp).unlink(missing_ok=True)
+
+def _read(path):
+    if not path.is_file() or path.stat().st_size>65536:
+        raise ValueError('Invalid credential file')
+    return _validate(unprotect(path.read_bytes()).decode('ascii'))
+
+def _publish(key):
+    # Only this Python helper/launcher process receives the plaintext.
+    os.environ[KEYS[0]]=key
+    return True
+
+def save_default(key):
+    key=_validate(key)
+    _install(protect(key.encode('ascii')),replace=True)
+    _publish(key)
+
+def load_default():
+    # Canonical key always wins over stale environment/profile data.
+    # Reread it each time so existing helpers see key changes across versions.
+    if FILE.exists():
+        try:return _publish(_read(FILE))
+        except (OSError,UnicodeError,ValueError):
+            for name in KEYS:os.environ.pop(name,None)
+            return False
+    old=legacy_file()
+    if old is not None and old.is_file():
+        try:
+            key=_read(old)
+            _install(protect(key.encode('ascii')),replace=False)
+            return _publish(_read(FILE))
+        except (OSError,UnicodeError,ValueError):
+            for name in KEYS:os.environ.pop(name,None)
+            return False
+    for name in KEYS:
+        try:return _publish(_validate(os.environ.get(name,'')))
+        except ValueError:continue
+    return False
+
 if __name__=='__main__':
     import sys
     if sys.argv[1:]==['set-stdin']:

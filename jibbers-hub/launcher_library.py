@@ -19,7 +19,7 @@ library() -> list[dict]
 
 Safety
 ------
-* md5 is mandatory for every archive; a missing hash is a hard refusal.
+* Published MD5 is checked when present. Published maps with genuinely absent MD5 may use authenticated CDN transport, exact metadata size, ZIP CRC checks and local SHA256 cache integrity (not a publisher checksum).
 * ZIPs are vetted before extraction: no absolute paths, ``..`` traversal,
   symlinks/special files, Windows device names, drive/UNC/ADS paths, duplicate
   or case-colliding names, or oversized/bomb-like archives.
@@ -303,8 +303,34 @@ def _latest_file(mid):
     download = newest.get("download") or {}
     md5 = str(filehash.get("md5") or "").lower()
     url = str(download.get("binary_url") or "")
+    fallback = False
     if not re.fullmatch(r"[0-9a-f]{32}", md5):
-        raise RuntimeError("mod %s file has no valid md5; refusing" % mid)
+        if md5:
+            raise RuntimeError("mod %s has malformed MD5; refusing" % mid)
+        # Never downgrade a malformed or mismatching hash. Confirm the exact
+        # current, accepted map file independently via the mod detail endpoint.
+        raw = _api_get("%s/mods/%s" % (_GAME_PATH, mid))
+        if isinstance(raw.get("data"), dict):
+            raw = raw["data"]
+        active = raw.get("modfile") or {}
+        published_md5 = str((active.get("filehash") or {}).get("md5") or "").lower()
+        tags = {str(t.get("name", "")).casefold() for t in raw.get("tags", []) if isinstance(t, dict)}
+        if (str(raw.get("id")) != str(mid) or raw.get("status") != 1
+                or "map" not in tags or str(newest.get("mod_id")) != str(mid)
+                or str(active.get("mod_id")) != str(mid)
+                or not isinstance(newest.get("id"), int) or newest["id"] <= 0
+                or active.get("id") != newest.get("id")
+                or active.get("filesize") != newest.get("filesize")
+                or active.get("filename") != newest.get("filename")
+                or any(f.get("virus_status") != 1 or f.get("virus_positive") != 0 for f in (active, newest))):
+            raise RuntimeError("mod %s has no verified current map file metadata" % mid)
+        if published_md5:
+            if not re.fullmatch(r"[0-9a-f]{32}", published_md5):
+                raise RuntimeError("mod %s has malformed current-file MD5" % mid)
+            md5 = published_md5
+        else:
+            fallback = True
+            _check_map_cdn_url(url)
     if not url:
         raise RuntimeError("mod %s has no binary download URL" % mid)
     try:
@@ -317,6 +343,7 @@ def _latest_file(mid):
         "size": size,
         "md5": md5,
         "version": newest.get("version"),
+        "origin_only": fallback,
     }, url)
 
 
@@ -738,6 +765,59 @@ def _trash_dir():
     return path
 
 
+def _check_map_cdn_url(url, final=False):
+    p = urllib.parse.urlsplit(url)
+    if (p.scheme != "https" or p.hostname not in ({"binary.modcdn.io"} if final else {"g-14229.modapi.io", "binary.modcdn.io"})
+            or p.port not in (None, 443) or p.username or p.password):
+        raise RuntimeError("missing-MD5 map requires the official HTTPS download host")
+
+
+class _MapCdnRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        _check_map_cdn_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _download_origin_map(url, dest, expected_size, limits, log):
+    """Verified TLS origin + size, not publisher hash verification.
+
+    Only called for a fresh matching approved map file with blank MD5.
+    Return local digests; caller must successfully vet/extract the ZIP before
+    promoting it. A local hash is never substituted for a published MD5.
+    """
+    _check_map_cdn_url(url)
+    if not isinstance(expected_size, int) or not 0 < expected_size <= limits["max_archive_bytes"]:
+        raise RuntimeError("missing-MD5 map requires a bounded exact download size")
+    dest = pathlib.Path(dest); dest.parent.mkdir(parents=True, exist_ok=True)
+    part = dest.with_name(dest.name + ".part")
+    md5, sha = hashlib.md5(), hashlib.sha256()
+    got = 0
+    log("Publisher MD5 missing; using official HTTPS, exact size and ZIP CRC checks")
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"})
+    try:
+        with urllib.request.build_opener(_MapCdnRedirect()).open(req, timeout=300) as resp, part.open("xb") as out:
+            _check_map_cdn_url(resp.url, final=True)
+            if resp.status != 200 or resp.headers.get("Content-Encoding", "identity").lower() != "identity":
+                raise RuntimeError("unexpected map download response")
+            if int(resp.headers.get("Content-Length", "0")) != expected_size:
+                raise RuntimeError("map CDN length differs from metadata")
+            while chunk := resp.read(1 << 20):
+                got += len(chunk)
+                if got > expected_size:
+                    raise RuntimeError("map download exceeds metadata size")
+                md5.update(chunk); sha.update(chunk); out.write(chunk)
+        if got != expected_size:
+            raise RuntimeError("map download is incomplete")
+        _replace(part, dest)
+        return md5.hexdigest(), sha.hexdigest()
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError("map download failed with HTTP %s" % exc.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError("map download failed (%s)" % type(exc).__name__) from None
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def _download_verified(url, dest, expected_md5, expected_size, limits, log):
     parsed = urllib.parse.urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -867,6 +947,10 @@ def _load_manifest(mid, verify_md5=False, require_archive=True):
     md5 = str(data.get("md5") or "").lower()
     if not re.fullmatch(r"[0-9a-f]{32}", md5):
         return None
+    origin_only = data.get("integrity") == "https-size-zip-crc-local-sha256"
+    if origin_only and (not re.fullmatch(r"[0-9a-f]{64}", str(data.get("sha256") or ""))
+                        or data.get("publisher_md5") is not None):
+        return None
     archive_rel = str(data.get("archive") or "")
     if archive_rel:
         try:
@@ -889,6 +973,10 @@ def _load_manifest(mid, verify_md5=False, require_archive=True):
                     return None
             if verify_md5 and _md5_file(archive) != md5:
                 return None
+            if verify_md5 and origin_only:
+                with archive.open("rb") as fh:
+                    if hashlib.file_digest(fh, "sha256").hexdigest() != data["sha256"]:
+                        return None
     elif require_archive or verify_md5:
         return None
     return data
@@ -1055,7 +1143,8 @@ def acquire(mid, log=print):
                     prior = _find_prior_archive(mid_text, md5, limits, log)
         file_meta = live_file or _entry_file(entry)
         md5 = str(md5 or file_meta.get("md5") or "").lower()
-        if not re.fullmatch(r"[0-9a-f]{32}", md5):
+        origin_only = bool(live_file and live_file.get("origin_only") and not md5 and download_url)
+        if not origin_only and not re.fullmatch(r"[0-9a-f]{32}", md5):
             raise RuntimeError(
                 "Mod %s has no md5 in the catalog/mod.io metadata; refusing an "
                 "unverifiable archive." % mid_text)
@@ -1068,7 +1157,7 @@ def acquire(mid, log=print):
             expected_size = 0
         filename = _safe_filename(file_meta.get("name"), mid_text)
 
-        prior = _find_prior_archive(mid_text, md5, limits, log)
+        prior = None if origin_only else _find_prior_archive(mid_text, md5, limits, log)
         if prior is None and not download_url:
             raise RuntimeError(
                 "Mod %s is not cached locally and no download URL is available "
@@ -1080,7 +1169,11 @@ def acquire(mid, log=print):
         staging = lay["mods"] / (".staging-%s-%s" % (mid_text, uuid.uuid4().hex))
         try:
             archive = staging / "archive" / filename
-            if prior is not None:
+            local_sha256 = None
+            if origin_only:
+                md5, local_sha256 = _download_origin_map(download_url, archive, expected_size, limits, log)
+                source = "mod.io-download-no-publisher-md5"
+            elif prior is not None:
                 _copy_verified(prior, archive, md5, limits, log)
                 source = ("prior-hub-download" if "downloads" in prior.parts
                           else "launcher-cache")
@@ -1106,6 +1199,11 @@ def acquire(mid, log=print):
                 "files": result["files"],
                 "uncompressed": result["bytes"],
             }
+            if origin_only:
+                # Verify ZIP CRC via safe_extract above; label digest provenance.
+                manifest.update(integrity="https-size-zip-crc-local-sha256",
+                                publisher_md5=None, sha256=local_sha256,
+                                file_id=file_meta["id"])
             _write_manifest(staging / ".jibbers-acquired.json", manifest)
             _promote(staging, lay["mods"] / mid_text)
             log("acquired %s (%s)" % (_display_name(name), mid_text))

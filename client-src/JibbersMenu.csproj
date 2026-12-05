@@ -1,21 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
-<PropertyGroup><TargetFramework>net6.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>JibbersModMenu</AssemblyName></PropertyGroup>
+<PropertyGroup><TargetFramework>net6.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><AssemblyName>JibbersModMenu</AssemblyName><BepInExPath Condition="'$(BepInExPath)' == ''">$(JIBBERS_BEPINEX_PATH)</BepInExPath></PropertyGroup>
 <ItemGroup>
-<Reference Include="BepInEx.Core"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/core/BepInEx.Core.dll</HintPath></Reference>
-<Reference Include="BepInEx.Unity.IL2CPP"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/core/BepInEx.Unity.IL2CPP.dll</HintPath></Reference>
-<Reference Include="0Harmony"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/core/0Harmony.dll</HintPath></Reference>
-<Reference Include="Il2CppInterop.Runtime"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/core/Il2CppInterop.Runtime.dll</HintPath></Reference>
-<Reference Include="Il2Cppmscorlib"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/Il2Cppmscorlib.dll</HintPath></Reference>
-<Reference Include="Assembly-CSharp"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/Assembly-CSharp.dll</HintPath></Reference>
-<Reference Include="UnityEngine.CoreModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.CoreModule.dll</HintPath></Reference>
-<Reference Include="UnityEngine.IMGUIModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.IMGUIModule.dll</HintPath></Reference>
-<Reference Include="UnityEngine.InputLegacyModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.InputLegacyModule.dll</HintPath></Reference>
-<Reference Include="UnityEngine.PhysicsModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.PhysicsModule.dll</HintPath></Reference>
-<Reference Include="UnityEngine.ImageConversionModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.ImageConversionModule.dll</HintPath></Reference>
-<Reference Include="Mujoco.Runtime"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/Mujoco.Runtime.dll</HintPath></Reference>
-<Reference Include="UnityEngine.UI"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.UI.dll</HintPath></Reference>
-<Reference Include="UnityEngine.UIModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.UIModule.dll</HintPath></Reference>
-<Reference Include="UnityEngine.TextRenderingModule"><HintPath>E:/Jibbers-Launcher/profile/runtime/BepInEx/interop/UnityEngine.TextRenderingModule.dll</HintPath></Reference>
+<Reference Include="BepInEx.Core"><HintPath>$(BepInExPath)/core/BepInEx.Core.dll</HintPath></Reference>
+<Reference Include="BepInEx.Unity.IL2CPP"><HintPath>$(BepInExPath)/core/BepInEx.Unity.IL2CPP.dll</HintPath></Reference>
+<Reference Include="0Harmony"><HintPath>$(BepInExPath)/core/0Harmony.dll</HintPath></Reference>
+<Reference Include="Il2CppInterop.Runtime"><HintPath>$(BepInExPath)/core/Il2CppInterop.Runtime.dll</HintPath></Reference>
+<Reference Include="Il2Cppmscorlib"><HintPath>$(BepInExPath)/interop/Il2Cppmscorlib.dll</HintPath></Reference>
+<Reference Include="Assembly-CSharp"><HintPath>$(BepInExPath)/interop/Assembly-CSharp.dll</HintPath></Reference>
+<Reference Include="UnityEngine.CoreModule"><HintPath>$(BepInExPath)/interop/UnityEngine.CoreModule.dll</HintPath></Reference>
+<Reference Include="UnityEngine.IMGUIModule"><HintPath>$(BepInExPath)/interop/UnityEngine.IMGUIModule.dll</HintPath></Reference>
+<Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(BepInExPath)/interop/UnityEngine.InputLegacyModule.dll</HintPath></Reference>
+<Reference Include="UnityEngine.PhysicsModule"><HintPath>$(BepInExPath)/interop/UnityEngine.PhysicsModule.dll</HintPath></Reference>
+<Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(BepInExPath)/interop/UnityEngine.ImageConversionModule.dll</HintPath></Reference>
+<Reference Include="Mujoco.Runtime"><HintPath>$(BepInExPath)/interop/Mujoco.Runtime.dll</HintPath></Reference>
+<Reference Include="UnityEngine.UI"><HintPath>$(BepInExPath)/interop/UnityEngine.UI.dll</HintPath></Reference>
+<Reference Include="UnityEngine.UIModule"><HintPath>$(BepInExPath)/interop/UnityEngine.UIModule.dll</HintPath></Reference>
+<Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(BepInExPath)/interop/UnityEngine.TextRenderingModule.dll</HintPath></Reference>
 </ItemGroup>
-<ItemGroup><EmbeddedResource Include="SkyPresets/*.jpg"><LogicalName>JibbersSky.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup><ItemGroup><EmbeddedResource Include="SkyThumbs/*.jpg"><LogicalName>JibbersSkyThumb.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>
+<ItemGroup><EmbeddedResource Include="SkyPresets/*.jpg"><LogicalName>JibbersSky.%(Filename)%(Extension)</LogicalName></EmbeddedResource><EmbeddedResource Include="SkyThumbs/*.jpg"><LogicalName>JibbersSkyThumb.%(Filename)%(Extension)</LogicalName></EmbeddedResource></ItemGroup>
 </Project>
