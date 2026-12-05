@@ -81,10 +81,10 @@ public sealed partial class MenuPlugin {
    if(File.Exists(status)){var r=JsonSerializer.Deserialize<StoreStatus>(File.ReadAllText(status));if(r!=null)message=r.message;}
    if(storeProcess.HasExited){
     int code=storeProcess.ExitCode;storeProcess.Dispose();storeProcess=null;
-    string result=message;LoadStore();LoadCatalog();message=result;
+    string result=message;LoadStore();LoadCatalog();message=result;F3LoadMoves();
     L.LogInfo("MENU_STORE_END "+code+" "+message);
    }
-   if(open)Refresh();
+   if(open)Refresh();if(f3Open&&f3Moves){f3Notice=message;F3Paint();}
   }catch(Exception ex){L.LogWarning("Store status: "+ex.Message);}
  }
 }

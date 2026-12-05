@@ -483,6 +483,27 @@ def resolve_peer_rigid(slot,mid,parent,digest,skinmid,skinsha):
             write(texture,blob);break
         else:raise RuntimeError('Exact remote texture unavailable')
     return model
+def moveset_job(action,mid=None):
+    import moveset_library as ml, modio_default
+    path=ROOT/'movesets.json';ROOT.mkdir(parents=True,exist_ok=True)
+    try:
+        if not modio_default.load_default():raise RuntimeError('Set your mod.io API key in launcher Settings.')
+        lp.atomic(JOB,{'status':'working','message':'Checking MoveSet library...'})
+        if action=='moveset-browse':
+            rows=[]
+            for item in ml.browse():
+                info=[]
+                src=ll.cache_root()/'mods'/str(item['id'])/'src'
+                if ll._load_manifest(item['id'],verify_md5=True,require_archive=True):
+                    try:info=ml.inspect(src)
+                    except (ValueError,OSError,KeyError):pass
+                rows.append({'id':item['id'],'name':item['name'],'sets':info})
+        else:
+            mid=map_id(mid);rows=json.loads(path.read_text(encoding='utf8'))['entries'];row=next(x for x in rows if x['id']==mid);row['sets']=ml.acquire(mid)
+        lp.atomic(path,{'entries':rows});lp.atomic(JOB,{'status':'complete','message':'MoveSet library updated. Riding activation is not yet supported.'});return True
+    except Exception as exc:
+        lp.atomic(JOB,{'status':'failed','message':__import__('diagnostics').bridge_error(exc,'MoveSet library')});return False
+
 if __name__=='__main__':
     if len(sys.argv)==8 and sys.argv[1]=='resolve-peer-rigid':
         try:resolve_peer_rigid(*sys.argv[2:])
@@ -512,6 +533,10 @@ if __name__=='__main__':
         switch(sys.argv[2])
     elif len(sys.argv)==2 and sys.argv[1]=='configure-key':
         sys.exit(0 if store_job('configure-key') else 1)
+    elif len(sys.argv)==2 and sys.argv[1]=='moveset-browse':
+        sys.exit(0 if moveset_job('moveset-browse') else 1)
+    elif len(sys.argv)==3 and sys.argv[1]=='moveset-download':
+        sys.exit(0 if moveset_job('moveset-download',sys.argv[2]) else 1)
     elif len(sys.argv)==2 and sys.argv[1]=='browse':
         sys.exit(0 if store_job('browse') else 1)
     elif len(sys.argv)==3 and sys.argv[1]=='download':

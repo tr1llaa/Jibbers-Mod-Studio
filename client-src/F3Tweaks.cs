@@ -7,6 +7,8 @@ public sealed partial class MenuPlugin {
  static bool f3Open, f3OldCursor;
  static CursorLockMode f3OldLock;
  static int f3Group=0,f3Offset;
+ static bool f3Moves;
+ static Image? f3MovesButton;
  static TweakField? f3Drag;
  static float f3InputAfter,f3WriteAfter;
  static string f3Notice="Choose a category. Drag a slider to tune.";
@@ -21,12 +23,13 @@ public sealed partial class MenuPlugin {
   Label(t,"Hint","F3  /  INDEPENDENT PHYSICS EDITOR",24,55,940,26,17,muted);
   F3Button(t,"Previous preset","<",260,85,40,34);f3PresetLabel=Label(t,"Preset","DEFAULT",305,85,200,34,18,white,TextAnchor.MiddleCenter);F3Button(t,"Next preset",">",510,85,40,34);F3Button(t,"New preset","NEW",560,85,120,34);F3Button(t,"Reset","RESET",690,85,120,34);
   for(int i=0;i<ParityGroups.Length;i++){var a=Box(t,"Category "+i,22,132+i*34,220,31,card);f3Categories[i]=a;Label(a.transform,"Name",TweakGroupTitle(ParityGroups[i].group),9,0,205,31,15,white);}
+  f3MovesButton=Box(t,"MoveSets",22,646,220,38,card);Label(f3MovesButton.transform,"Title","MOVESETS / MOD.IO",9,0,205,38,15,white);
   f3Header=Label(t,"Section","",260,120,716,12,11,muted);
   for(int i=0;i<12;i++){var a=Box(t,"Tweak row",F3ListX,F3ListY+i*F3RowStep,718,40,card);f3Rows[i]=a;f3Names[i]=Label(a.transform,"Parameter","",12,0,300,40,16,white);f3Tracks[i]=Box(a.transform,"Track",F3SliderX,17,F3SliderWidth,6,new Color(.12f,.14f,.21f,1));f3Fills[i]=Box(a.transform,"Fill",F3SliderX,17,F3SliderWidth,6,accent);f3Thumbs[i]=Box(a.transform,"Thumb",F3SliderX,10,12,20,white);f3Values[i]=Label(a.transform,"Value","",590,0,116,40,15,white,TextAnchor.MiddleRight);}
   F3Button(t,"Previous page","< Previous",260,656,120,28);F3Button(t,"Next page","Next >",858,656,120,28);f3Page=Label(t,"Page","",390,656,450,28,15,muted,TextAnchor.MiddleCenter);
   f3Footer=Label(t,"Status","",24,691,952,55,16,muted);f3Panel.SetActive(false);
  }
- static void F3Paint(){if(f3Panel==null)return;var group=ParityGroups[f3Group];f3Offset=Math.Clamp(f3Offset,0,Math.Max(0,group.fields.Length-12));
+ static void F3Paint(){if(f3Panel==null)return;F3MoveHeader();if(f3Moves){F3PaintMoves();return;}f3MovesButton!.color=card;var group=ParityGroups[f3Group];f3Offset=Math.Clamp(f3Offset,0,Math.Max(0,group.fields.Length-12));
   for(int i=0;i<f3Categories.Length;i++)f3Categories[i].color=i==f3Group?accent:card;
   f3PresetLabel!.text=tweakPreset<0?"CUSTOM":tweakPreset==0?"DEFAULT":"PRESET "+tweakPreset;
   f3Header!.text=TweakGroupTitle(group.group)+"  /  "+group.fields.Length+" CONTROLS";
@@ -41,13 +44,15 @@ public sealed partial class MenuPlugin {
   f3Footer!.text=(TweakEditable?f3Notice:"Physics locked during multiplayer. Leave your session to edit.")+"\nF3 close  |  F8 Mod Studio  |  Session presets  |  Experimental slider ranges";
  }
  static void F3Close(){if(!f3Open)return;f3Open=false;f3Drag=null;f3Panel?.SetActive(false);Cursor.lockState=f3OldLock;Cursor.visible=f3OldCursor;L.LogInfo("F3_TWEAKS_CLOSE");}
- static void F3Toggle(){if(f3Open){F3Close();return;}if(lastScene!=3)return;if(placerArmed)PlacerExit();if(open)Toggle();if(f3Panel==null)CreateF3();f3OldCursor=Cursor.visible;f3OldLock=Cursor.lockState;f3Open=true;f3InputAfter=Time.realtimeSinceStartup+.2f;f3Panel!.SetActive(true);Cursor.lockState=CursorLockMode.None;Cursor.visible=true;F3Paint();L.LogInfo("F3_TWEAKS_OPEN");}
+ static void F3Toggle(){if(f3Open){F3Close();return;}if(lastScene!=3)return;if(placerArmed)PlacerExit();if(open)Toggle();if(f3Panel==null)CreateF3();f3OldCursor=Cursor.visible;f3OldLock=Cursor.lockState;f3Open=true;f3InputAfter=Time.realtimeSinceStartup+.2f;f3Panel!.SetActive(true);if(f3Moves)F3LoadMoves();Cursor.lockState=CursorLockMode.None;Cursor.visible=true;F3Paint();L.LogInfo("F3_TWEAKS_OPEN");}
  static void F3Action(Action a){string old=message;try{a();f3Notice=message;}catch(Exception e){f3Notice="Tweak action failed.";L.LogWarning("F3_ACTION_FAIL "+e.GetType().Name);}finally{message=old;}F3Paint();}
  static void F3DragAt(float x){if(f3Drag==null||!TweakRead(f3Drag,out var b,out var v)||b==null||v is not float current)return;var r=TweakRange(f3Drag,(float)b.Baseline);float next=Math.Clamp(Mathf.Lerp(r.lo,r.hi,Mathf.Clamp01((x-F3ListX-F3SliderX)/F3SliderWidth)),r.lo,r.hi);if(Time.realtimeSinceStartup<f3WriteAfter)return;f3WriteAfter=Time.realtimeSinceStartup+.05f;if(Math.Abs(next-current)<(r.hi-r.lo)/500)return;if(TweakWrite(f3Drag,next)){tweakPreset=-1;f3Notice=TweakTitle(f3Drag.Name)+": "+next.ToString("0.######",CultureInfo.InvariantCulture);F3Paint();}}
  static void F3Click(float x,float y){
   if(x>=944&&x<978&&y>=13&&y<47){F3Close();return;}
-  if(y>=85&&y<119){if(!TweakEditable)return;if(x>=260&&x<300)F3Action(()=>TweakSelectPreset(-1));else if(x>=510&&x<550)F3Action(()=>TweakSelectPreset(1));else if(x>=560&&x<680)F3Action(TweakNewPreset);else if(x>=690&&x<810)F3Action(TweakRestore);return;}
-  if(x>=22&&x<242&&y>=132&&y<132+ParityGroups.Length*34){f3Group=(int)((y-132)/34);f3Offset=0;f3Notice="Select a parameter.";F3Paint();return;}
+  if(!f3Moves&&y>=85&&y<119){if(!TweakEditable)return;if(x>=260&&x<300)F3Action(()=>TweakSelectPreset(-1));else if(x>=510&&x<550)F3Action(()=>TweakSelectPreset(1));else if(x>=560&&x<680)F3Action(TweakNewPreset);else if(x>=690&&x<810)F3Action(TweakRestore);return;}
+  if(x>=22&&x<242&&y>=646&&y<684){f3Moves=true;f3Offset=0;F3LoadMoves();F3Paint();return;}
+  if(x>=22&&x<242&&y>=132&&y<132+ParityGroups.Length*34){f3Moves=false;f3Group=(int)((y-132)/34);f3Offset=0;f3Notice="Select a parameter.";F3Paint();return;}
+  if(f3Moves){F3MoveClick(x,y);return;}
   if(y>=656&&y<684){if(x>=260&&x<380)f3Offset-=12;else if(x>=858&&x<978)f3Offset+=12;F3Paint();return;}
   if(!TweakEditable){F3Paint();return;}if(x<F3ListX||x>=978||y<F3ListY||y>=F3ListY+12*F3RowStep)return;
   var g=ParityGroups[f3Group];int i=f3Offset+(int)((y-F3ListY)/F3RowStep);if(i>=g.fields.Length)return;var f=new TweakField(g.group,g.fields[i]);if(!TweakRead(f,out _,out var v)||v==null)return;
