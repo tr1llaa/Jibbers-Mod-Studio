@@ -62,7 +62,24 @@ public sealed partial class MenuPlugin {
   potatoPendingRestore=potatoOverrides.Count>0;
   if(!potatoPendingRestore){potatoApplied.Clear();potatoWarnings.Clear();L.LogInfo("POTATO_RESTORED");}
  }
+ static readonly bool potatoBenchmark=Environment.GetEnvironmentVariable("JIBBERS_POTATO_BENCHMARK")=="1";
+ static float potatoSampleStart=-1;
+ static int potatoSampleFrame, potatoSampleScene;
+ static bool potatoSampleMode;
+ static void PotatoBenchmarkTick(){
+  if(!potatoBenchmark)return;
+  float now=Time.realtimeSinceStartup;
+  int scene=SceneManager.GetActiveScene().buildIndex, frame=Time.frameCount;
+  if(open||f3Open||scene!=3){potatoSampleStart=-1;return;}
+  if(potatoSampleStart<0||potatoSampleScene!=scene||potatoSampleMode!=potatoEnabled){
+   potatoSampleStart=now;potatoSampleFrame=frame;potatoSampleScene=scene;potatoSampleMode=potatoEnabled;return;
+  }
+  if(now-potatoSampleStart<10)return;
+  L.LogInfo($"POTATO_BENCHMARK mode={potatoEnabled} fps={(frame-potatoSampleFrame)/(now-potatoSampleStart):F2} seconds={now-potatoSampleStart:F2}");
+  potatoSampleStart=now;potatoSampleFrame=frame;
+ }
  static void PotatoTick(){
+  try{PotatoBenchmarkTick();}catch(Exception e){PotatoWarn("benchmark",e);}
   if(!potatoEnabled&&!potatoPendingRestore)return;
   try{
    int scene=SceneManager.GetActiveScene().handle;
