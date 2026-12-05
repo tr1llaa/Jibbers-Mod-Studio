@@ -9,6 +9,8 @@ MAX_SPORT_TOTAL=16*1024*1024
 MAX_ASSET_CONNECTIONS=16
 LOOK_SLOTS={"board","helmet","mittens","skis","bindings","poles","pants","top","goggles","boots"}
 MAX_PLAYERS=8
+MAX_OBJECTS=12
+OBJECT_KINDS={"box","rail_short","rail_long","tube_long","shotgun_long","spine_box"}
 MAX_ROOMS=16
 MAX_TOTAL_PLAYERS=64
 RATE=20
@@ -182,7 +184,7 @@ class Room:
     def __init__(self,digest=None,token=None,*,allow_anonymous=False,ticket_hashes=None):
         if digest is not None and (not isinstance(digest,str) or not MAP_RE.fullmatch(digest)):raise ValueError('expected SHA256 map hash')
         self.digest=digest;self.token=token or secrets.token_urlsafe(24);self.allow_anonymous=allow_anonymous;self.ticket_hashes=frozenset(ticket_hashes or ())
-        self.players={};self.rooms={};self.metadata={};self.server=None;self.pending=0;self.asset_pending=0;self.asset_keys={};self.cloth={};self.asset_last={};self.asset_download_last={};self.public_pending={};self.public_players={};self.sport={};self.sport_clients=set();self.sport_last={}
+        self.players={};self.rooms={};self.metadata={};self.server=None;self.pending=0;self.asset_pending=0;self.asset_keys={};self.cloth={};self.asset_last={};self.asset_download_last={};self.objects={};self.object_revision={};self.object_capable=set();self.public_pending={};self.public_players={};self.sport={};self.sport_clients=set();self.sport_last={}
     async def start(self,host='127.0.0.1',port=0,tls=None):
         if host!='127.0.0.1' and host!='::1' and tls is None:raise ValueError('Non-loopback hosting requires TLS')
         options={'ssl':tls,'ssl_handshake_timeout':5,'ssl_shutdown_timeout':2} if tls else {}
@@ -242,15 +244,21 @@ class Room:
             sport=appearance and extended and hello.get('sport_mesh')==1
             manifest_cache=independent and hello.get('manifest_cache')==1
             sent_manifests={}
+            object_capable=push and hello.get('objects')==1
+            if self.objects.get(digest) and not object_capable:raise ValueError('update required for room objects')
             ident=secrets.token_hex(6)
             while ident in self.players:ident=secrets.token_hex(6)
             players[ident]=self.players[ident]={'id':ident,'name':name,'pose':None}
             if self.allow_anonymous:
                 self.public_players[ip]=self.public_players.get(ip,0)+1;counted_player=True
+            if object_capable:self.object_capable.add(ident)
             if appearance:self.asset_keys[ident]=(digest,secrets.token_hex(24))
             if sport:self.sport_clients.add(ident)
-            await send(writer,{'type':'welcome','id':ident,'version':VERSION,'visual':2 if visual else 1,'pipeline':1 if pipeline else 0,'push':int(push),'independent':int(independent),'rigid':int(rigid),'extended_rig':int(extended),**({'sport_mesh':1} if sport else {}),**({'manifest_cache':1} if manifest_cache else {}),**({'appearance':1,'asset_key':self.asset_keys[ident][1]} if appearance else {})})
+            await send(writer,{'type':'welcome','id':ident,'version':VERSION,'visual':2 if visual else 1,'pipeline':1 if pipeline else 0,'push':int(push),'independent':int(independent),'rigid':int(rigid),'extended_rig':int(extended),'objects':int(object_capable),**({'sport_mesh':1} if sport else {}),**({'manifest_cache':1} if manifest_cache else {}),**({'appearance':1,'asset_key':self.asset_keys[ident][1]} if appearance else {})})
+            object_ack=None;last_object_send=None;last_object_op=-100.0;last_request=0
             def snapshot():
+                nonlocal last_object_send
+
                 rows=[p for i,p in players.items() if i!=ident and p['pose'] is not None]
                 if manifest_cache:
                     active={p['id'] for p in rows}
@@ -274,7 +282,15 @@ class Room:
                             sent_manifests[p['id']]=static
                     return result
                 if not visual:omit.update(('look','parts','rig2','seq'))
-                return {'type':'snapshot','players':[visible(p) for p in rows]}
+                result={'type':'snapshot','players':[visible(p) for p in rows]}
+                if object_capable:
+                    ready=all(i in self.object_capable for i in players)
+                    revision=self.object_revision.get(digest,0)
+                    signature=(revision,ready,object_ack and object_ack['request'])
+                    if signature!=last_object_send:
+                        result['objects']={'revision':revision,'ready':ready,'items':list(self.objects.get(digest,{}).values()),'ack':object_ack}
+                        last_object_send=signature
+                return result
             async def broadcast():
                 # One writer per connection. No accumulated application-level snapshot queue.
                 while True:
@@ -294,6 +310,35 @@ class Room:
                 last=now
                 if msg.get('type')=='pose':self.players[ident]['pose']=pose(msg,extended)
                 elif msg.get('type')=='idle':self.players[ident]['pose']=None
+                elif msg.get('type')=='object' and object_capable:
+                    request=msg.get('request')
+                    if type(request) is not int or not last_request<request<=9007199254740991:raise ValueError('invalid object request')
+                    last_request=request
+                    try:
+                        if now-last_object_op<.45:raise ValueError('object cooldown')
+                        last_object_op=now
+                        if not all(i in self.object_capable for i in players):raise ValueError('all riders must update')
+                        objects=self.objects.setdefault(digest,{})
+                        if msg.get('op')=='place':
+                            kind=msg.get('kind')
+                            if not isinstance(kind,str) or kind not in OBJECT_KINDS:raise ValueError('unknown object')
+                            if len(objects)>=MAX_OBJECTS:raise ValueError('room object limit')
+                            pos=vector(msg.get('position'),3,10000)
+                            rot=vector(msg.get('rotation'),4,1.01)
+                            norm=math.sqrt(sum(x*x for x in rot))
+                            if not .95<=norm<=1.05:raise ValueError('invalid rotation')
+                            oid=secrets.token_hex(12)
+                            while oid in objects:oid=secrets.token_hex(12)
+                            objects[oid]={'id':oid,'owner':ident,'kind':kind,'position':pos,'rotation':[x/norm for x in rot]}
+                        elif msg.get('op')=='undo':
+                            oid=msg.get('id')
+                            if not isinstance(oid,str) or oid not in objects or objects[oid]['owner']!=ident:raise ValueError('not your object')
+                            del objects[oid]
+                        else:raise ValueError('invalid object operation')
+                        self.object_revision[digest]=self.object_revision.get(digest,0)+1
+                        object_ack={'request':request,'ok':True,'message':'Room updated'}
+                    except (ValueError,OverflowError) as e:
+                        object_ack={'request':request,'ok':False,'message':str(e)[:100]}
                 else:raise ValueError('invalid message type')
                 if not push:await send(writer,snapshot())
         except (ValueError,TimeoutError,ConnectionError,EOFError,RecursionError,OverflowError,asyncio.IncompleteReadError,ssl.SSLError) as e:
@@ -307,8 +352,13 @@ class Room:
             if ident:
                 self.players.pop(ident,None);self.asset_keys.pop(ident,None);self.cloth.pop(ident,None);self.asset_last.pop(ident,None);self.asset_download_last.pop(ident,None);self.sport.pop(ident,None);self.sport_clients.discard(ident);self.sport_last.pop(ident,None)
                 players.pop(ident,None)
+                self.object_capable.discard(ident)
+                objects=self.objects.get(digest,{})
+                owned=[oid for oid,item in objects.items() if item['owner']==ident]
+                for oid in owned:del objects[oid]
+                if owned:self.object_revision[digest]=self.object_revision.get(digest,0)+1
             if players is not None and not players:
-                self.rooms.pop(digest,None);self.metadata.pop(digest,None)
+                self.rooms.pop(digest,None);self.metadata.pop(digest,None);self.objects.pop(digest,None);self.object_revision.pop(digest,None)
             if self.allow_anonymous:
                 for counts,release in ((self.public_pending,True),(self.public_players,counted_player)):
                     if release:

@@ -148,11 +148,11 @@ public sealed partial class MenuPlugin : BasePlugin {
   try{
    if(first){first=false;L.LogInfo("MENU_TICK_OK");speedBase=Time.timeScale;speed=speedBase;Create();}
    ScaleMenu();UpdateGravityState();
-   StoreTick();SceneTick();PotatoTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
+   StoreTick();SceneTick();PotatoTick();SkyTick();PlacerSceneTick();PlacerObserveBuild();ParkWorldTick();RigidTick();ClothDiagnosticTick();CosmeticRestoreTick();try{MpTick();}catch(Exception e){MpLeave();L.LogWarning("MP_TICK_ERROR "+e.GetType().Name);}var wnd=GetForegroundWindow();GetWindowThreadProcessId(wnd,out uint pid);
    if(pid!=(uint)Environment.ProcessId){Press(1);f3Drag=null;hybridDrag=-1;draggingScroll=false;placerRight=false;placerLeftReady=false;return;}
    bool f3Pressed=Press(0x72),f8Pressed=Press(0x77);
    if(f3Open&&lastScene!=3)F3Close();
-   if(f3Pressed){F3Toggle();return;}
+   if(f3Pressed){if(placerArmed)PlacerExit();F3Toggle();return;}
    if(f8Pressed){if(f3Open)F3Close();if(placerArmed)PlacerExit();Toggle();inputAfter=Time.realtimeSinceStartup+.35f;L.LogInfo("MENU_TOGGLE "+open);}
    if(f3Open){F3Tick(wnd);return;}
 

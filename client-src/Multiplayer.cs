@@ -71,12 +71,12 @@ public sealed partial class MenuPlugin {
    if(lastScene!=3){message="Load a map first.";return;}
    if(mpTask!=null&&!mpTask.IsCompleted)return;
    if(!MoveSetRestore()){message="Restore default moveset or restart before multiplayer.";return;}if(!TweakRestoreAll()){message="Restore physics or restart before multiplayer.";return;}SetSpeed(speedBase);if(gravReady)SetGravity(1);
-   mpPoseLogged=false;mpCancel=new CancellationTokenSource();
+   lock(mpLock)ParkResetLocked();ParkClearWorld();mpPoseLogged=false;mpCancel=new CancellationTokenSource();
    lock(mpLock){mpStatus="Connecting";mpPeers=Array.Empty<Peer>();}
    mpTask=Task.Run(()=>MpConnect(mpCancel.Token,expected));
  }
  static void MpLeave(){
-   mpCancel?.Cancel();mpSportCapable=false;MpCancelPendingAvatar();
+   mpCancel?.Cancel();lock(mpLock)ParkResetLocked();ParkClearWorld();mpSportCapable=false;MpCancelPendingAvatar();
    lock(mpLock)mpClothSession=null;
    lock(mpLock){mpPeers=Array.Empty<Peer>();mpPosition=null;mpRotation=null;mpRigFrame=null;mpStableFrame=null;mpPartsFrame=null;mpLookFrame=null;mpEquipmentFrame=null;mpWideEquipmentFrame=null;mpGarmentFrame=null;mpRigidFrame=null;mpRigidCapable=false;mpStatus="Disconnected";mpConnectedHash=null;}
    foreach(var go in mpMarkers.Values)if(go!=null)MpDestroyVisual(go);
@@ -111,6 +111,7 @@ public sealed partial class MenuPlugin {
    }
  }
  static async Task MpTransmit(Stream ssl,bool visual,CancellationToken ct,bool pipeline=false,bool independent=false,bool rigidCapable=false,bool extendedRig=false){
+   var parkCommand=ParkTakeCommand();if(parkCommand!=null){await MpSend(ssl,parkCommand,ct);return;}
    float[]? pos,rot;string? rig,rig2,parts,look,equipment,equipment2,garments,rigid;long seq,tick;
    lock(mpLock){pos=mpPosition;rot=mpRotation;rig=mpRigFrame;rig2=mpStableFrame;parts=mpPartsFrame;look=mpLookFrame;seq=mpPoseSeq;tick=mpSampleTick;equipment=mpEquipmentFrame;equipment2=mpWideEquipmentFrame;garments=mpGarmentFrame;rigid=mpRigidFrame;}
    if(!extendedRig&&rig2!=null&&rig2.Length>1536)rig2=rig2[..1536];
@@ -125,6 +126,7 @@ public sealed partial class MenuPlugin {
  static async Task MpReceiveSnapshot(MpReader reader,CancellationToken ct){
    using var r=await reader.Read(ct);
    if(r.RootElement.GetProperty("type").GetString()!="snapshot")throw new IOException("Invalid relay response");
+   ParkReceive(r.RootElement);
    // Decode before the latest-state handoff; the main thread may skip frames.
    using var decoded=reader.ManifestDecoder==null?null:JsonDocument.Parse(reader.ManifestDecoder.Decode(r.RootElement.GetRawText()));
    var list=(decoded??r).RootElement.GetProperty("players").Deserialize<Peer[]>()??Array.Empty<Peer>();
@@ -181,9 +183,10 @@ public sealed partial class MenuPlugin {
      stage="tls";L.LogInfo("MP_TCP_OK");using var ssl=new SslStream(tcp.GetStream(),false,(_,cert,_,errors)=>MpVerify(cert,errors,endpoint.Pin));
      await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions{TargetHost=endpoint.Host,EnabledSslProtocols=SslProtocols.Tls12|SslProtocols.Tls13},connectDeadline.Token);
      stage="join";L.LogInfo("MP_TLS_OK");string name=MpPlayerName();
-     await MpSend(ssl,new{type="join",version=1,token,map=hash,name,map_id=id,map_name=mapName,visual=2,pipeline=1,push=1,independent=1,appearance=1,rigid=1,extended_rig=1,manifest_cache=1,sport_mesh=1},connectDeadline.Token);
+     await MpSend(ssl,new{type="join",version=1,token,map=hash,name,map_id=id,map_name=mapName,visual=2,pipeline=1,push=1,independent=1,appearance=1,rigid=1,extended_rig=1,manifest_cache=1,sport_mesh=1,objects=1},connectDeadline.Token);
      var reader=new MpReader(ssl);bool visual=false,pipeline=false,push=false,independent=false,extendedRig=false;using(var reply=await reader.Read(connectDeadline.Token)){
        if(reply.RootElement.GetProperty("type").GetString()!="welcome")throw new IOException("Join rejected");
+       ParkWelcome(reply.RootElement);
        visual=reply.RootElement.TryGetProperty("visual",out var v)&&v.GetInt32()==2;
        pipeline=visual&&reply.RootElement.TryGetProperty("pipeline",out var pl)&&pl.GetInt32()==1;
        push=visual&&reply.RootElement.TryGetProperty("push",out var pu)&&pu.GetInt32()==1;
@@ -215,7 +218,7 @@ public sealed partial class MenuPlugin {
      L.LogWarning(code+" MP_CONNECTION_ERROR stage="+stage+" type="+e.GetType().Name+" detail="+e.Message+" stack="+e.StackTrace);
      lock(mpLock)mpStatus=code+" Failed / "+stage+" - export diagnostics";
    }
-   finally{lock(mpLock){mpSportCapable=false;mpRigidCapable=false;mpClothSession=null;mpConnectedHash=null;mpPeers=Array.Empty<Peer>();if(mpStatus=="Connected"||mpStatus=="Connecting")mpStatus="Disconnected";}L.LogInfo("MP_DISCONNECTED");}
+   finally{lock(mpLock){ParkResetLocked();mpSportCapable=false;mpRigidCapable=false;mpClothSession=null;mpConnectedHash=null;mpPeers=Array.Empty<Peer>();if(mpStatus=="Connected"||mpStatus=="Connecting")mpStatus="Disconnected";}L.LogInfo("MP_DISCONNECTED");}
  }
  static double mpPerfNext;
  static void MpPerf(string stage,double began){

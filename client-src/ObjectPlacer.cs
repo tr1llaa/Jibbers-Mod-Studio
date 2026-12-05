@@ -13,40 +13,46 @@ public sealed partial class MenuPlugin {
  static MjScene? placerPhysics;
  static Vector3 placerOldPos,placerPos;
  static Quaternion placerOldRot;
- static bool placerOldEnabled,placerOldPause,placerOldCursor,placerRight,placerLeftReady;
+ static bool placerOldEnabled,placerOldPause,placerOldCursor,placerRight,placerLeftReady,placerEnteredOnline;
  static CursorLockMode placerOldLock;
  static Point placerMouse;
  static float placerYaw,placerPitch;
  static GameObject? placerHud,placerGhost;
  static Material? placerPreviewMat,placerBoxMat;
  static Text? placerStatus,placerCross,placerSelection;
+ static readonly Image?[] placerButtons=new Image?[6];
  static readonly string[] placerNames={"Test box","Short rail","Long rail","Long tube","Shotgun rail","Spine box"};
  static readonly string[] placerPaths={"","rail_short","rail_long","tube_long","shotgun_long","spine_box"};
  static int placerChoice; static GameObject? placerPrefab; static float placerRotation;
  static string placerNotice="";
  static bool Held(int k)=>(GetAsyncKeyState(k)&0x8000)!=0;
- static bool PlacerReady()=>lastScene==3&&MjScene.InstanceExists&&MjScene.Instance!=null&&MjScene.Instance.HasCreatedScene&&(mpTask==null||mpTask.IsCompleted);
+ static bool PlacerReady()=>lastScene==3&&MjScene.InstanceExists&&MjScene.Instance!=null&&MjScene.Instance.HasCreatedScene&&(!ParkOnline||ParkCanEdit());
  static void PlacerRows(){
   Add("OBJECT EDITOR / open free camera",PlacerEnter);
-  Add($"OBJECT EDITOR / undo ({placerObjects.Count})",PlacerUndo);
+  Add($"OBJECT EDITOR / undo ({ParkCount()})",PlacerUndo);
  }
  static void PlacerEnter(){
-  if(!PlacerReady()){message="Load a map and disconnect multiplayer first.";return;}
+  if(!PlacerReady()){message="Load a map; shared editing requires all riders to update.";return;}
   var follow=Resources.FindObjectsOfTypeAll<FollowCam>().FirstOrDefault(f=>f!=null&&f.isActiveAndEnabled&&f.gameObject.scene.IsValid()&&f.nmn!=null&&f.nmn.isActiveAndEnabled);
   if(follow==null){message="Active riding camera unavailable.";L.LogWarning("PLACER_NO_FOLLOW_CAMERA");return;}
   var cam=follow.nmn;var scene=MjScene.Instance;
-  placerCam=cam;placerFollow=follow;placerPhysics=scene;placerOldEnabled=follow.enabled;placerOldPause=MjScene.IsPaused;
+  placerCam=cam;placerFollow=follow;placerPhysics=scene;placerOldEnabled=follow.enabled;placerOldPause=MjScene.IsPaused;placerEnteredOnline=ParkOnline;
   placerOldPos=cam.transform.position;placerOldRot=cam.transform.rotation;placerPos=placerOldPos;
   var angles=cam.transform.eulerAngles;placerYaw=angles.y;placerPitch=Mathf.Clamp(Mathf.DeltaAngle(0,angles.x),-85f,85f);
   if(open)Toggle();placerOldCursor=Cursor.visible;placerOldLock=Cursor.lockState;
   placerArmed=true;placerRight=false;placerLeftReady=false;placerNotice="Fly to your desired location and aim at the snow.";
   try{
-   follow.enabled=false;MjScene.IsPaused=true;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
-   var hud=Box(canvas!.transform,"JMS Object Editor HUD",24,24,530,258,bg);placerHud=hud.gameObject;Box(hud.transform,"Accent",0,0,530,4,accent);
+   follow.enabled=false;if(!placerEnteredOnline)MjScene.IsPaused=true;Cursor.lockState=CursorLockMode.None;Cursor.visible=true;
+   var hud=Box(canvas!.transform,"JMS Object Editor HUD",24,24,530,344,bg);placerHud=hud.gameObject;Box(hud.transform,"Accent",0,0,530,4,accent);
    Label(hud.transform,"Title","OBJECT EDITOR  /  FREE CAMERA",16,10,498,36,24,white);
    placerSelection=Label(hud.transform,"Object","",16,48,498,26,18,white);
-   Label(hud.transform,"Controls","W A S D  Fly     Q / E  Down / Up     Shift  Fast\nRight mouse drag / Arrows  Look\nLeft click  Place     Backspace  Undo     F10 / Esc  Exit\n1 Box  2 Short rail  3 Long rail  4 Tube  5 Shotgun  6 Spine\nR / T  Rotate",16,80,498,120,17,muted);
-   placerStatus=Label(hud.transform,"Status","",16,204,498,48,17,white);
+   Label(hud.transform,"Controls","W A S D  Fly     Q / E  Down / Up     Shift  Fast\nRight mouse drag / Arrows  Look\nLeft click  Place (also while looking)\nBackspace  Undo    R / T  Rotate    Esc  Exit",16,80,498,82,17,muted);
+   for(int i=0;i<placerNames.Length;i++){
+    float x=16+(i%3)*166,y=174+(i/3)*48;
+    var button=Box(hud.transform,"Object "+placerNames[i],x,y,158,42,card);placerButtons[i]=button;
+    Label(button.transform,"Name",placerNames[i],4,0,150,42,17,white,TextAnchor.MiddleCenter);
+   }
+   placerStatus=Label(hud.transform,"Status","",16,280,498,58,17,white);
    placerCross=Label(canvas!.transform,"Crosshair","+",0,0,40,40,30,white,TextAnchor.MiddleCenter);
    PlacerSelect(0);
    L.LogInfo("PLACER_FREECAM_ENTER camera="+cam.name+" paused="+MjScene.IsPaused);
@@ -54,15 +60,15 @@ public sealed partial class MenuPlugin {
  }
  static void PlacerExit(){
   if(!placerArmed)return;placerArmed=false;
-  try{if(placerCam!=null){placerCam.transform.position=placerOldPos;placerCam.transform.rotation=placerOldRot;}if(placerFollow!=null)placerFollow.enabled=placerOldEnabled;MjScene.IsPaused=placerOldPause;}
-  finally{Cursor.lockState=placerOldLock;Cursor.visible=placerOldCursor;if(placerHud!=null)Object.Destroy(placerHud);if(placerCross!=null)Object.Destroy(placerCross.gameObject);if(placerGhost!=null)Object.Destroy(placerGhost);placerHud=null;placerGhost=null;placerStatus=null;placerCross=null;placerSelection=null;placerPrefab=null;placerCam=null;placerFollow=null;placerPhysics=null;L.LogInfo("PLACER_FREECAM_EXIT");}
+  try{if(placerCam!=null){placerCam.transform.position=placerOldPos;placerCam.transform.rotation=placerOldRot;}if(placerFollow!=null)placerFollow.enabled=placerOldEnabled;if(!placerEnteredOnline)MjScene.IsPaused=placerOldPause;}
+  finally{Cursor.lockState=placerOldLock;Cursor.visible=placerOldCursor;if(placerHud!=null)Object.Destroy(placerHud);if(placerCross!=null)Object.Destroy(placerCross.gameObject);if(placerGhost!=null)Object.Destroy(placerGhost);placerHud=null;placerGhost=null;placerStatus=null;placerCross=null;placerSelection=null;Array.Clear(placerButtons,0,placerButtons.Length);placerPrefab=null;placerCam=null;placerFollow=null;placerPhysics=null;L.LogInfo("PLACER_FREECAM_EXIT");}
  }
  static void PlacerSceneTick(){
-  if(placerScene!=lastScene){if(placerArmed)PlacerExit();placerScene=lastScene;placerObjects.Clear();if(placerBoxMat!=null)Object.Destroy(placerBoxMat);if(placerPreviewMat!=null)Object.Destroy(placerPreviewMat);placerBoxMat=null;placerPreviewMat=null;}
+  if(placerScene!=lastScene){if(placerArmed)PlacerExit();ParkClearWorld();placerScene=lastScene;placerObjects.Clear();if(placerBoxMat!=null)Object.Destroy(placerBoxMat);if(placerPreviewMat!=null)Object.Destroy(placerPreviewMat);placerBoxMat=null;placerPreviewMat=null;}
  }
  static void PlacerObserveBuild(){
   if(!MjScene.InstanceExists||MjScene.Instance==null||!MjScene.Instance.HasCreatedScene)return;var scene=MjScene.Instance;int build=scene.FullBuildCount;if(build==placerObservedBuild)return;placerObservedBuild=build;
-  if(placerObjects.Count>0)foreach(var root in placerObjects)if(root!=null){foreach(var geom in root.GetComponentsInChildren<MjGeom>(false))L.LogInfo($"PLACER_BUILD {build} {root.name} id={geom.MujocoId} pos={geom.transform.position}");}
+  foreach(var root in placerObjects.Concat(mpParkObjects.Values))if(root!=null){foreach(var geom in root.GetComponentsInChildren<MjGeom>(false))L.LogInfo($"PLACER_BUILD {build} {root.name} id={geom.MujocoId} pos={geom.transform.position}");}
  }
  static bool PlacerTarget(out Vector3 position,out Quaternion rotation){
   position=default;rotation=Quaternion.identity;if(placerCam==null)return false;
@@ -76,7 +82,7 @@ public sealed partial class MenuPlugin {
  static void PlacerTick(){
   if(!placerArmed)return;
   try{
-   if(!PlacerReady()||placerCam==null||placerFollow==null){PlacerExit();return;}
+   if(placerEnteredOnline!=ParkOnline||!PlacerReady()||placerCam==null||placerFollow==null){PlacerExit();return;}
    if(Press(0x79)||Press(0x1B)){PlacerExit();return;}
    float dt=Mathf.Min(Time.unscaledDeltaTime,.05f);bool right=Held(0x02);
    if(GetCursorPos(out Point pt)){if(right&&placerRight){placerYaw+=(pt.X-placerMouse.X)*.25f;placerPitch+=(pt.Y-placerMouse.Y)*.25f;}placerMouse=pt;}
@@ -84,14 +90,28 @@ public sealed partial class MenuPlugin {
    var t=placerCam.transform;t.rotation=Quaternion.Euler(placerPitch,placerYaw,0);
    Vector3 dir=t.forward*((Held(0x57)?1:0)-(Held(0x53)?1:0))+t.right*((Held(0x44)?1:0)-(Held(0x41)?1:0))+Vector3.up*((Held(0x45)?1:0)-(Held(0x51)?1:0));
    if(dir.sqrMagnitude>1)dir=dir.normalized;placerPos+=dir*(Held(0x10)?24f:7f)*dt;t.position=placerPos;
-   for(int i=0;i<placerNames.Length;i++)if(Press(0x31+i))PlacerSelect(i); if(Press(0x52))placerRotation-=15f;if(Press(0x54))placerRotation+=15f;
+   if(Press(0x52))placerRotation-=15f;if(Press(0x54))placerRotation+=15f;
    bool valid=PlacerTarget(out Vector3 pos,out Quaternion rot);
    if(placerGhost!=null){placerGhost.SetActive(valid);if(valid){placerGhost.transform.position=pos;placerGhost.transform.rotation=rot;}}
    if(placerCross!=null){Position(placerCross.rectTransform,Screen.width/uiScale*.5f-20,Screen.height/uiScale*.5f-20,40,40);placerCross.color=valid?green:white;}
-   bool left=Held(0x01);bool place=left&&placerLeftReady&&!right;placerLeftReady=!left; if(place){if(valid)PlacerPlace(pos,rot);else {placerNotice="No valid snow surface in sight.";L.LogWarning("PLACER_NO_HIT");}}
+   bool left=Held(0x01);bool click=left&&placerLeftReady;placerLeftReady=!left; if(click&&!right&&PlacerCatalogueClick()){}else if(click){if(valid)PlacerPlace(pos,rot);else {placerNotice="No valid snow surface in sight.";L.LogWarning("PLACER_NO_HIT");}}
    if(Press(0x08)){PlacerUndo();placerNotice=message;}
-   if(placerStatus!=null)placerStatus.text=(valid?"READY TO PLACE":"AIM AT A SURFACE")+"  /  "+placerObjects.Count+" of 12\n"+placerNotice;
+   if(placerStatus!=null)placerStatus.text=(valid?"READY TO PLACE":"AIM AT A SURFACE")+"  /  "+ParkCount()+" of 12  /  "+(placerEnteredOnline?"SHARED":"SOLO")+"\n"+placerNotice;
   }catch(Exception e){L.LogError("PLACER_FREECAM_ERROR "+e);PlacerExit();}
+ }
+ // While RMB is held, LMB always places at the crosshair, irrespective of cursor position.
+ // Without RMB, the entire editor panel consumes clicks; buttons select instead of placing.
+ static bool PlacerCatalogueClick(){
+  var wnd=GetForegroundWindow();
+  if(!GetCursorPos(out var pt)||!ScreenToClient(wnd,ref pt)||!GetClientRect(wnd,out var rr))return true;
+  float x=pt.X*(float)Screen.width/Math.Max(1,rr.Right)/uiScale-24;
+  float y=pt.Y*(float)Screen.height/Math.Max(1,rr.Bottom)/uiScale-24;
+  if(x<0||x>=530||y<0||y>=344)return false;
+  for(int i=0;i<placerNames.Length;i++){
+   float bx=16+(i%3)*166,by=174+(i/3)*48;
+   if(x>=bx&&x<bx+158&&y>=by&&y<by+42){PlacerSelect(i);break;}
+  }
+  return true;
  }
  static void PlacerSelect(int choice){
   GameObject? prefab=null;
@@ -107,7 +127,7 @@ public sealed partial class MenuPlugin {
    }
    L.LogInfo($"PLACER_NATIVE_LOADED {placerPaths[choice]} meshes={placerGhost.GetComponentsInChildren<MeshRenderer>(true).Length} geoms={prefab.GetComponentsInChildren<MjGeom>(true).Length}");
   }
-  placerGhost.SetActive(false);if(placerSelection!=null)placerSelection.text="SELECTED  /  "+placerNames[choice];placerNotice="Aim at the snow and left-click to place.";
+  placerGhost.SetActive(false);for(int i=0;i<placerButtons.Length;i++)if(placerButtons[i]!=null)placerButtons[i]!.color=i==choice?accent:card;if(placerSelection!=null)placerSelection.text="SELECTED  /  "+placerNames[choice];placerNotice="Aim at the snow and left-click to place.";
  }
  static GameObject PlacerVisual(string name,bool preview){
   var mat=preview?placerPreviewMat:placerBoxMat;
@@ -123,24 +143,30 @@ public sealed partial class MenuPlugin {
   return go;
  }
  static void PlacerPlace(Vector3 position,Quaternion rotation){
-  if(!PlacerReady()||placerObjects.Count>=12){placerNotice="Object placer unavailable or limit reached.";return;}
-  var root=new GameObject("JMS-Placed-"+placerPaths[placerChoice]+"-"+Guid.NewGuid().ToString("N"));
+  if(!PlacerReady()||ParkCount()>=12){placerNotice="Object placer unavailable or limit reached.";return;}
+  if(ParkOnline){ParkQueue(false,position,rotation);return;}
+  try{placerObjects.Add(PlacerCreate(placerChoice,position,rotation));placerNotice=placerNames[placerChoice]+" added; Backspace undoes.";}
+  catch(Exception e){placerNotice="Placement failed; see log.";L.LogError("PLACER_ERROR "+e);}
+ }
+ static GameObject PlacerCreate(int choice,Vector3 position,Quaternion rotation){
+  var root=new GameObject("JMS-Placed-"+placerPaths[choice]+"-"+Guid.NewGuid().ToString("N"));
   try{
    root.SetActive(false);root.transform.position=position;root.transform.rotation=rotation;
-   if(placerChoice>0){
-    if(placerPrefab==null)throw new InvalidOperationException("Native prefab unavailable");
-    var clone=Object.Instantiate(placerPrefab,root.transform,false);clone.transform.localPosition=Vector3.zero;clone.transform.localRotation=Quaternion.identity;
+   if(choice>0){
+    var prefab=Resources.Load<GameObject>("mapobjects/"+placerPaths[choice]);if(prefab==null)throw new InvalidOperationException("Native prefab unavailable");
+    var clone=Object.Instantiate(prefab,root.transform,false);clone.transform.localPosition=Vector3.zero;clone.transform.localRotation=Quaternion.identity;
     foreach(var b in clone.GetComponentsInChildren<MonoBehaviour>(true)){if(b==null)continue;if(b.TryCast<MjGeom>()!=null||b.TryCast<MjMeshFilter>()!=null||b.TryCast<g>()!=null||b.TryCast<rk>()!=null)continue;Object.DestroyImmediate(b);}
     if(clone.GetComponentsInChildren<MjGeom>(true).Length==0)throw new InvalidOperationException("Native object has no physics geometry");
-    root.SetActive(true);placerObjects.Add(root);placerNotice=placerNames[placerChoice]+" added; Backspace undoes.";L.LogInfo("PLACER_NATIVE_ADDED "+placerPaths[placerChoice]);return;
+    root.SetActive(true);L.LogInfo("PLACER_NATIVE_ADDED "+placerPaths[choice]);return root;
    }
    var geom=root.AddComponent<MjGeom>();geom.ShapeType=MjShapeComponent.ShapeTypes.Box;geom.Box=new MjBoxShape{Extents=placerSize*.5f};geom.Settings=MjGeomSettings.Default;
    var visual=PlacerVisual("Box render",false);visual.transform.SetParent(root.transform,false);visual.transform.localScale=placerSize;
    // Let MjComponent.OnEnable request the standard full rebuild. Do not mix that lifecycle with AddSubtree.
-   root.SetActive(true);placerObjects.Add(root);placerNotice="Box added. Physics rebuild pending; Backspace undoes.";L.LogInfo($"PLACER_ADDED {root.name} pos={root.transform.position} visual={visual.GetComponent<MeshRenderer>().bounds.size}");
-  }catch(Exception e){Object.Destroy(root);placerNotice="Placement failed; see log.";L.LogError("PLACER_ERROR "+e);}
+   root.SetActive(true);L.LogInfo($"PLACER_ADDED {root.name} pos={root.transform.position} visual={visual.GetComponent<MeshRenderer>().bounds.size}");return root;
+  }catch{Object.Destroy(root);throw;}
  }
  static void PlacerUndo(){
+  if(ParkOnline){ParkQueue(true,default,Quaternion.identity);return;}
   if(!PlacerReady()||placerObjects.Count==0){message="No removable test objects.";return;}
   var root=placerObjects[placerObjects.Count-1];
   if(root!=null){root.SetActive(false);Object.Destroy(root);}
