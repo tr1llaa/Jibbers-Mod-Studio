@@ -1,5 +1,5 @@
 """One durable modded game copy. Never write to the seed or the Steam installation."""
-import contextlib, csv, hashlib, json, msvcrt, os, pathlib, shutil, subprocess, time, uuid
+import contextlib, errno, csv, hashlib, json, msvcrt, os, pathlib, shutil, subprocess, time, uuid
 P=pathlib.Path
 HOME=P(os.environ['JIBBERS_STUDIO_HOME']); PROFILE=HOME/'profile'; RUNTIME=PROFILE/'runtime'; DATA=RUNTIME/'Jibbers_Data'; STATE=PROFILE/'loadout.json'; PENDING=PROFILE/'pending.json'
 SEED=None
@@ -113,7 +113,21 @@ def reactivate(slot,expected_id,log=print):
         return 'Reactivated %s (%s).'%(rec.get('name') or rec['id'],slot)
 def reset(log=print):
     with exclusive():
-        require_closed(); hashes=read(PROFILE/'baseline/hashes.json');snap=PROFILE/'baseline';assert all(sha(snap/n)==hashes[n] for n in ALL)
+        require_closed(); hashes=read(PROFILE/'baseline/hashes.json');snap=PROFILE/'baseline'
+        if not all(sha(snap/n)==hashes[n] for n in ALL):raise RuntimeError('Baseline verification failed. Profile retained for support.')
+        growth=0; required=0
+        for n in ALL:
+            size=(snap/n).stat().st_size
+            previous=(DATA/n).stat().st_size if (DATA/n).is_file() else 0
+            required=max(required,growth+size)
+            growth+=size-previous
+        required+=256*1024*1024
+        free=shutil.disk_usage(PROFILE).free
+        if free<required:raise OSError(errno.ENOSPC,'Not enough disk space to restore profile. Free at least %.2f GB more and retry. Profile and backups were kept.'%((required-free)/1e9))
+        if PENDING.exists():
+            journal=PROFILE/'recovery-journals'/('pending-'+sha(PENDING)+'.json')
+            if not journal.exists():copy_verified(PENDING,journal)
+            elif sha(journal)!=sha(PENDING):raise RuntimeError('Recovery journal backup verification failed. Profile retained for support.')
         atomic(PENDING,{'operation':'restore'});log('Restoring the original launcher loadout…')
         for n in ALL:copy_verified(snap/n,DATA/n)
         atomic(STATE,initial());shutil.rmtree(_toggles(),ignore_errors=True);PENDING.unlink();return 'Restored the starting map and outfit.'

@@ -15,7 +15,19 @@ class Launcher:
         from launcher_layout import HybridLayout
         self.layout=HybridLayout(self)
         root.protocol('WM_DELETE_WINDOW',self.close)
-        root.report_callback_exception=self.callback_error;root.after(100,self.drain);self.job(lambda:profile.prepare(self.log),lambda _:self.reload_maps(),stage='Prepare game profile')
+        root.report_callback_exception=self.callback_error;root.after(100,self.drain)
+        if profile.PENDING.exists():
+            self.status.set('Profile recovery required. Restore starting loadout before playing.')
+            root.after(200,self.prompt_recovery)
+        else:
+            self.job(lambda:profile.prepare(self.log),lambda _:self.reload_maps(),stage='Prepare game profile')
+    def prompt_recovery(self):
+        if profile.PENDING.exists():
+            self.show_error(diagnostics.error_report(RuntimeError('An earlier change was interrupted. Choose Restore starting loadout before continuing.'),'Profile recovery'))
+    def restore_loadout(self):
+        if self.busy:return
+        if not messagebox.askyesno('Restore starting loadout','Close Jibbers first. Restore the original map and outfit? Downloaded mods and settings will remain. The active outfit and map will be reset.',parent=self.r):return
+        self.job(lambda:profile.reset(self.log),lambda _:self.reload_maps(),stage='Restore starting loadout')
     def tree(self,parent,columns):
         frame=ttk.Frame(parent);frame.pack(fill='both',expand=True)
         tree=ttk.Treeview(frame,columns=[c[0] for c in columns],show='headings',selectmode='browse',height=7)
@@ -49,7 +61,9 @@ class Launcher:
             else:
                 if isinstance(e[1],str):self.status.set(e[1])
                 if e[2]:e[2](e[1])
-            if profile.STATE.is_file():self.active.set('Installed mountain: '+profile.read(profile.STATE)['map']['name'])
+            if profile.STATE.is_file():
+                try:self.active.set('Installed mountain: '+profile.read(profile.STATE)['map']['name'])
+                except (OSError,ValueError,KeyError,TypeError):self.active.set('Profile state unavailable; recovery may be required.')
         self.r.after(100,self.drain)
     def menu_log_stamp(self):
         p=profile.RUNTIME/'BepInEx/LogOutput.log'
@@ -96,6 +110,11 @@ class Launcher:
             self.r.clipboard_clear();self.r.clipboard_append(text)
         ttk.Button(buttons,text='Copy error details',command=copy).pack(side='left')
         ttk.Button(buttons,text='Export diagnostics',command=self.export).pack(side='left',padx=8)
+        if profile.PENDING.exists() or report['code']=='JMS-PROFILE-01':
+            def recover():
+                w.destroy()
+                self.restore_loadout()
+            ttk.Button(buttons,text='Restore starting loadout',command=recover).pack(side='left',padx=4)
         ttk.Button(buttons,text='Close',command=w.destroy).pack(side='right')
     def tab_changed(self,_):
         if not self.busy and self.layout.page=='Multiplayer':self.reload_rooms()
