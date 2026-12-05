@@ -18,7 +18,7 @@ public sealed partial class MenuPlugin {
    public Entry Selection=null!;
    public Entry? PriorChoice;
    public int OldVertices,ExpectedVertices,Frame;public float SettleAt;public MpClothSnapshot? BeforeShape;
-   public float Deadline;
+   public float Deadline;public ClothSimState OriginalMode;
    public bool Rollback,ReturnToBaseline,NativeSettleTried;public int ShapePasses;public WardrobeArt? PantsArt,TopArt;
  }
  static WardrobeChange? wardrobeChange;
@@ -171,9 +171,9 @@ public sealed partial class MenuPlugin {
      if(count!=1)throw new InvalidOperationException("Native outfit has no unique top entry");
      var beforeShape=MpCaptureStitchedCloth(MpFindRider()??throw new InvalidOperationException("Rider missing before rebuild"));WardrobeLogShape(beforeShape,"BEFORE");
      if(wardrobeBaselineManager!=m){wardrobeBaselineShape=beforeShape;wardrobeBaselineManager=m;wardrobeBaselineEntries=originals;wardrobeBaselinePiece=old;wardrobeBaselineParent=NativeTopParent();wardrobeBaselineVertices=oldVertices;wardrobeBaselineArt=CaptureWardrobeArt(m,1);}
-     wardrobeChange=new WardrobeChange{Manager=m,Before=originals,After=candidate,Original=old,Candidate=piece,Selection=e,PriorChoice=clothSessionChoice,BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=oldVertices,ExpectedVertices=expectedVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12};
+     wardrobeChange=new WardrobeChange{Manager=m,Before=originals,After=candidate,Original=old,Candidate=piece,Selection=e,PriorChoice=clothSessionChoice,OriginalMode=m.ljv,BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=oldVertices,ExpectedVertices=expectedVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12};
      L.LogInfo($"WARDROBE_NATIVE_REBUILD_BEGIN old={oldVertices} candidate={expectedVertices}");
-     m.bjy(candidate,true);
+     WardrobeRebuild(m,candidate);
      message="Rebuilding native garment...";
    }catch(Exception ex){
      L.LogWarning("WARDROBE_NATIVE_BEGIN_FAIL "+ex);
@@ -191,13 +191,17 @@ public sealed partial class MenuPlugin {
      if(prior==null)throw new InvalidOperationException("Current top unavailable");int n=WardrobeValidateCloth(m,prior);if(n==0)throw new InvalidOperationException("Current garment invalid");
      var before=WardrobeCloneEntries(WardrobeOutfitEntries(m));var after=WardrobeCloneEntries(wardrobeBaselineEntries);
      var beforeShape=MpCaptureStitchedCloth(MpFindRider()??throw new InvalidOperationException("Rider missing before restore"));WardrobeLogShape(beforeShape,"BEFORE_RESTORE");
-     wardrobeChange=new WardrobeChange{Manager=m,Before=before,After=after,Original=prior,Candidate=wardrobeBaselinePiece,Selection=selected??new Entry{kind="stock",slot="top",parent=wardrobeBaselineParent,name="Starting garment"},PriorChoice=clothSessionChoice,BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=n,ExpectedVertices=wardrobeBaselineVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12,ReturnToBaseline=true};
-     m.bjy(after,true);message="Restoring starting garment...";
+     wardrobeChange=new WardrobeChange{Manager=m,Before=before,After=after,Original=prior,Candidate=wardrobeBaselinePiece,Selection=selected??new Entry{kind="stock",slot="top",parent=wardrobeBaselineParent,name="Starting garment"},PriorChoice=clothSessionChoice,OriginalMode=m.ljv,BeforeShape=beforeShape,SettleAt=Time.realtimeSinceStartup+.8f,OldVertices=n,ExpectedVertices=wardrobeBaselineVertices,PantsArt=CaptureWardrobeArt(m,0),TopArt=CaptureWardrobeArt(m,1),Frame=Time.frameCount,Deadline=Time.realtimeSinceStartup+12,ReturnToBaseline=true};
+     WardrobeRebuild(m,after);message="Restoring starting garment...";
    }catch(Exception ex){L.LogWarning("WARDROBE_NATIVE_RETURN_FAIL "+ex.Message);if(wardrobeChange!=null)WardrobeRollback(wardrobeChange);else message=ex.Message;}
+ }
+ static void WardrobeRebuild(ClothManager manager,OutfitEntries entries){
+   var home=Environment.GetEnvironmentVariable("JIBBERS_STUDIO_HOME");bool alternate=!string.IsNullOrEmpty(home)&&File.Exists(Path.Combine(home,"work","diagnose-native-cloth-rebuild-false"));
+   L.LogInfo($"WARDROBE_REBUILD_MODE before={manager.ljv} flag={!alternate}");manager.bjy(entries,!alternate);L.LogInfo($"WARDROBE_REBUILD_MODE after={manager.ljv}");
  }
  static void WardrobeRollback(WardrobeChange state){
    state.Rollback=true;state.NativeSettleTried=false;state.ShapePasses=0;state.Frame=Time.frameCount;state.SettleAt=Time.realtimeSinceStartup+.8f;state.Deadline=Time.realtimeSinceStartup+12;
-   try{state.Manager.bjy(state.Before,true);message="Restoring previous garment...";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_BEGIN");}
+   try{WardrobeRebuild(state.Manager,state.Before);message="Restoring previous garment...";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_BEGIN");}
    catch(Exception ex){wardrobeNativeFault=true;wardrobeChange=null;message="Native rollback failed. Close the isolated game.";L.LogWarning("WARDROBE_NATIVE_ROLLBACK_FAIL "+ex);}
  }
  static void WardrobeInvalidateAppearance(){
@@ -241,7 +245,7 @@ public sealed partial class MenuPlugin {
        if(wardrobeBaselineShape!=null&&!ReferenceEquals(wardrobeBaselineShape,state.BeforeShape))WardrobeAuditShape(wardrobeBaselineShape,snapshot,0);
        if(state.Rollback)WardrobeAuditShape(state.BeforeShape,snapshot,1);
        else if(state.ReturnToBaseline&&wardrobeBaselineShape!=null)WardrobeAuditShape(wardrobeBaselineShape,snapshot,1);
-       if(state.Manager.ljv!=ClothSimState.Running)throw new InvalidOperationException("Native cloth not running after rebuild");
+       if(state.Manager.ljv!=state.OriginalMode)throw new InvalidOperationException("Native cloth mode changed: "+state.OriginalMode+" -> "+state.Manager.ljv);
        if(++state.ShapePasses<2){state.SettleAt=Time.realtimeSinceStartup+.5f;return;}
        MpDecodeStitch(MpEncodeStitch(snapshot));
        wardrobeChange=null;
