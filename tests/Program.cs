@@ -105,4 +105,10 @@ int stubborn=4;
 try{graphics.Apply("unsupported",()=>true,()=>stubborn,v=>{},v=>1);throw new Exception("expected readback failure");}catch(InvalidOperationException){}
 Check(stubborn==4,"unsupported setting detected by readback");
 graphics.Restore((_,_)=>fails++);Check(graphics.Count==0,"unsupported setting does not block restoration");
+Check(!JibbersGraphics.NightLampPolicy.IsNight(0,.33f,false),"day lamps off");
+Check(JibbersGraphics.NightLampPolicy.IsNight(1,-.24f,false),"night lamps on");
+Check(!JibbersGraphics.NightLampPolicy.IsNight(1,.01f,true),"dawn lamps off");
+Check(!JibbersGraphics.NightLampPolicy.IsNight(float.NaN,-.2f,true),"invalid sky fails closed");
+Check(!JibbersGraphics.NightLampPolicy.IsNight(1,-.01f,false),"horizon hysteresis");
+Check(JibbersGraphics.NightLampPolicy.IsNight(.5f,-.01f,true),"night transition holds");
 Console.WriteLine($"{n}/{n} checks passed");

@@ -807,7 +807,7 @@ def build_bundle(mid, src, game_data, work, log=print, name=None, timeout=3600,
         if match:compatibility[field]=ast.literal_eval(match.group(1))
     if compatibility.get('unsupported_stock_objects'):warnings.append('Unsupported stock objects: '+str(compatibility['unsupported_stock_objects']))
     if compatibility.get('lift_masts'):warnings.append('Lifts are static; transport and cables not implemented.')
-    if compatibility.get('suppressed_lights'):warnings.append('Daylight safety disabled excessive lamps; night lighting is not implemented.')
+    if compatibility.get('suppressed_lights'):warnings.append('Unsupported or invalid custom light definitions were disabled; supported imported lamps are night-only.')
     compatibility['warnings']=list(warnings)
     log('COMPATIBILITY '+json.dumps(compatibility,sort_keys=True))
     produced = {
@@ -862,7 +862,7 @@ def build_bundle(mid, src, game_data, work, log=print, name=None, timeout=3600,
             'bundle_dir': str(bdir), 'reused': False}
 
 
-IMPORTER_REVISION='scenery-material-4-dev'
+IMPORTER_REVISION='scenery-material-5-night-lights'
 
 def load_bundle(work, src_md5, verify=True):
     bdir = pathlib.Path(work) / 'bundles' / src_md5[:12]

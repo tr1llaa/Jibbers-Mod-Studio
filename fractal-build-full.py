@@ -513,8 +513,7 @@ def clone_resource_static(source_tr,parent_id,obj=None,params=None):
                 if isinstance(color,str) and len(color)==7:
                     d.m_Color.r,d.m_Color.g,d.m_Color.b=[int(color[i:i+2],16)/255 for i in (1,3,5)]
                 d.m_Intensity*=float(params.get('light-intensity',1))
-                # The original controller switches these at night; until that
-                # controller is supported, keep imported lamps off in daylight.
+                # Runtime night controller owns these; always start disabled.
                 d.m_Enabled=False
             d.save();dest=q.path_id
         elif kind=='MonoBehaviour':
@@ -608,8 +607,9 @@ for c in ([] if 'lights' in SKIP else j['chunks'].values()):
             tr.save()
             lo.m_GameObject = ptr(go.path_id)
             typ=int(lt['type']);intensity=float(lt['intensity']);radius=float(lt['range'])
-            safe=typ in (0,2) and math.isfinite(intensity) and 0<=intensity<=10 and math.isfinite(radius) and 0<radius<=40 and light_enabled<16
-            lo.m_Enabled=int(safe);light_enabled+=int(safe);light_suppressed+=int(not safe)
+            safe=typ in (0,2) and math.isfinite(intensity) and intensity>0 and math.isfinite(radius) and radius>0
+            g.m_Name='JMS night light' if safe else 'JMS unsupported light';g.save()
+            lo.m_Enabled=False;light_enabled+=0;light_suppressed+=int(not safe)
             lo.m_Type = typ if typ in (0,2) else 0
             lo.m_Color.r = lt['color-r']; lo.m_Color.g = lt['color-g']; lo.m_Color.b = lt['color-b']; lo.m_Color.a = 1.0
             lo.m_Intensity = max(0,min(intensity,10)) if math.isfinite(intensity) else 0; lo.m_Range = max(.01,min(radius,40)) if math.isfinite(radius) else .01

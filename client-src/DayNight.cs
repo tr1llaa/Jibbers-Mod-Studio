@@ -44,6 +44,7 @@ public sealed partial class MenuPlugin {
   }catch(Exception e){DayNightFault(e);}
  }
  static void DayNightAfter(EnvironmentManager __instance){
+  ImportedNightTick(__instance);
   if(dayFailed||dayEnv==null||dayEnv!=__instance||!dayEnabled)return;
   try{
    if(Time.realtimeSinceStartup<dayNextLog)return;
