@@ -61,8 +61,9 @@ public sealed partial class MenuPlugin : BasePlugin {
   var h=new Harmony("local.jibbers.modmenu");
   h.Patch(AccessTools.Method(typeof(Mujoco.MjScene),"LateUpdate"),postfix:new HarmonyMethod(typeof(MenuPlugin),nameof(Tick)));
   L.LogInfo("MENU_PATCH_OK");
-  DirectStartInstall(h);
-  DayNightInstall(h);
+  try{DirectStartInstall(h);}catch(Exception ex){L.LogError("JMS-MENU-02 optional direct-start hook failed: "+ex);}
+  try{DayNightInstall(h);}catch(Exception ex){L.LogError("JMS-MENU-03 optional day/night hook failed: "+ex);}
+  L.LogInfo("MENU_LOAD_COMPLETE");
  }
  static Image Box(Transform parent,string name,float x,float y,float w,float h,Color col){
   var g=new GameObject(name);g.transform.SetParent(parent,false);var im=g.AddComponent<Image>();im.color=col;im.raycastTarget=false;Position(im.rectTransform,x,y,w,h);UiRound(im,w,h,name);return im;

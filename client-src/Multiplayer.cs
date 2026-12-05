@@ -54,6 +54,7 @@ public sealed partial class MenuPlugin {
  static bool ValidPose(Pose? p)=>p!=null&&p.position!=null&&p.rotation!=null&&p.position.Length==3&&p.rotation.Length==4&&p.position.All(x=>float.IsFinite(x)&&Math.Abs(x)<=100000)&&p.rotation.All(x=>float.IsFinite(x)&&Math.Abs(x)<=1.01)&&Math.Abs(p.rotation.Sum(x=>x*x)-1)<.11;
  static void MpRows(){
    if(mpBrowsingSessions){MpSessionRows();return;}
+   if(uiMpTools)Add("Back to session dashboard",()=>{uiMpTools=false;index=scroll=0;});
    string state;Peer[] peers;
    lock(mpLock){state=mpStatus;peers=mpPeers;}
    Add("STATUS  /  "+state+"  |  "+peers.Length+" other riders",()=>{message="Public multiplayer room / current map.";});
@@ -206,7 +207,14 @@ public sealed partial class MenuPlugin {
        using var deadline=CancellationTokenSource.CreateLinkedTokenSource(ct);deadline.CancelAfter(5000);
        await MpTransmit(ssl,visual,deadline.Token);await MpReceiveSnapshot(reader,deadline.Token);await Task.Delay(65,ct);
      }
-   }catch(OperationCanceledException){if(!ct.IsCancellationRequested){L.LogWarning("MP_TIMEOUT "+stage);lock(mpLock)mpStatus="Timed out / "+stage;}}catch(Exception e){L.LogWarning("MP_CONNECTION_ERROR "+stage+" "+e.GetType().Name);lock(mpLock)mpStatus="Connection failed / "+stage;}
+    }catch(OperationCanceledException){if(!ct.IsCancellationRequested){L.LogWarning("JMS-MP-01 MP_TIMEOUT stage="+stage+"; retry or export diagnostics");lock(mpLock)mpStatus="JMS-MP-01 Timeout / "+stage+" - retry";}}
+   catch(Exception e){
+     string code=stage=="tls"?"JMS-MP-02":stage=="join"?"JMS-MP-03":stage=="configuration"?"JMS-MP-04":"JMS-MP-05";
+     // Export diagnostics redacts local paths and credentials. Avoid printing
+     // network payloads or session keys; exception details only.
+     L.LogWarning(code+" MP_CONNECTION_ERROR stage="+stage+" type="+e.GetType().Name+" detail="+e.Message+" stack="+e.StackTrace);
+     lock(mpLock)mpStatus=code+" Failed / "+stage+" - export diagnostics";
+   }
    finally{lock(mpLock){mpSportCapable=false;mpRigidCapable=false;mpClothSession=null;mpConnectedHash=null;mpPeers=Array.Empty<Peer>();if(mpStatus=="Connected"||mpStatus=="Connecting")mpStatus="Disconnected";}L.LogInfo("MP_DISCONNECTED");}
  }
  static double mpPerfNext;

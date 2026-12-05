@@ -31,7 +31,9 @@ def exclusive():
         try:yield
         finally:f.seek(0);msvcrt.locking(f.fileno(),msvcrt.LK_UNLCK,1)
 def game_running():
-    r=subprocess.run(['tasklist','/FI','IMAGENAME eq Jibbers.exe','/FO','CSV','/NH'],capture_output=True,text=True,errors='replace',timeout=15,check=True,creationflags=subprocess.CREATE_NO_WINDOW);return any(row and row[0].casefold()=='jibbers.exe' for row in csv.reader(r.stdout.splitlines()))
+    r=subprocess.run(['tasklist','/FI','IMAGENAME eq Jibbers.exe','/FO','CSV','/NH'],capture_output=True,timeout=15,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
+    if not isinstance(r.stdout,bytes) or not r.stdout.strip():raise RuntimeError('Could not check running game processes. Restart Windows and retry.')
+    return b'"jibbers.exe"' in r.stdout.lower()
 def require_closed():
     if game_running():raise RuntimeError('Close Jibbers before activating mods, restoring, or launching another copy. Downloads are still available.')
 def prepare(log=print):

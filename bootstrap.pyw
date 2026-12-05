@@ -106,8 +106,11 @@ def update(base,home,manifest,archive,public_key,validate=check_app):
     atomic(state,{'version':m['version'],'previous':old})
     return True
 def game_running():
-    r=subprocess.run(['tasklist','/FI','IMAGENAME eq Jibbers.exe','/FO','CSV','/NH'],capture_output=True,text=True,creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
-    return '"jibbers.exe"' in r.stdout.casefold()
+    # Process names are ASCII; avoid locale-dependent tasklist text decoding.
+    r=subprocess.run(['tasklist','/FI','IMAGENAME eq Jibbers.exe','/FO','CSV','/NH'],capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
+    if r.returncode != 0 or not isinstance(r.stdout,bytes) or not r.stdout.strip():
+        raise RuntimeError('Could not check whether Jibbers is running. Close the game and restart the launcher. If this persists, restart Windows.')
+    return b'"jibbers.exe"' in r.stdout.lower()
 def main():
     import tkinter as tk
     from tkinter import messagebox
@@ -144,6 +147,17 @@ def main():
             env['JIBBERS_STUDIO_STEAM']=str(validate_source(candidate))
         root.destroy()
         subprocess.run([str(BASE/'python/pythonw.exe'),str(app/'jibbers-hub/launcher.pyw')],cwd=app,env=env)
-    except Exception as ex:messagebox.showerror('Jibbers Mod Studio',str(ex))
+    except Exception as ex:
+        import traceback,time
+        detail=traceback.format_exc()
+        for key in ('USERPROFILE','LOCALAPPDATA'):
+            value=os.environ.get(key)
+            if value:detail=re.sub(re.escape(value),'<local path>',detail,flags=re.I)
+        detail=re.sub(r'(?i)https?://[^\s"\'<>?]+\?[^\s"\'<>]+','[URL query redacted]',detail)
+        detail=re.sub(r'(?i)(api[_ -]?key|token|secret)(["\']?\s*[:=]\s*["\']?)[^\s"\'&,;]+',r'\1\2[redacted]',detail)
+        try:
+            (home/'startup-error.txt').write_text('JMS-BOOT-01\n'+time.strftime('%Y-%m-%d %H:%M:%S')+'\n'+detail[:24000],encoding='utf8')
+        except OSError:pass
+        messagebox.showerror('Jibbers Mod Studio - JMS-BOOT-01','Launcher startup failed. Restart Windows and try again. If it persists, send startup-error.txt from your Mod Studio profile folder to support.\n\n'+detail[-1600:])
     finally:lock.close()
 if __name__=='__main__':main()

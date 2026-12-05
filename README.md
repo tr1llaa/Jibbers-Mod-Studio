@@ -1,6 +1,6 @@
-﻿# Jibbers Mod Studio — v0.4.15 release source
+# Jibbers Mod Studio — v0.4.16 release source
 
-This snapshot documents the public v0.4.15 release of the community-developed Jibbers Mod Studio. It is separate from the evolving main development branch.
+This snapshot documents the public v0.4.16 release of the community-developed Jibbers Mod Studio. It is separate from the evolving main development branch.
 
 - client-src: C# in-game menu, cosmetics, multiplayer rendering, physics tweaks, day/night and offline object placement.
 - jibbers-hub: Python launcher, mod.io downloads, profile and map management, multiplayer session browser.
@@ -30,8 +30,12 @@ The managed tests generate binary fixtures consumed by the relay tests. The test
 
 ## Correspondence with the release
 
-All plugin C# files, relay implementation and launcher logic were taken from the actual v0.4.15 release candidate. The project file has a configurable local dependency path; personal example paths in the legacy conversion scripts and matching patch table were normalized consistently. This is a source snapshot, not a claim of bit-for-bit reproducibility across build environments. The release uses signed updates; a private signing key is not needed to inspect or compile the source.
+This snapshot extends the v0.4.15 release source with the actual v0.4.16 diagnostics changes. The relay is unchanged. The project file has a configurable local dependency path; personal example paths in the legacy conversion scripts and matching patch table were normalized consistently. This is a source snapshot, not a claim of bit-for-bit reproducibility across build environments. The release uses signed updates; a private signing key is not needed to inspect or compile the source.
 
-The v0.4.15 build includes staged avatar reconstruction and experimental native ski/board mesh transfer. Real mixed-sport visuals and performance require gameplay validation.
+The v0.4.16 build includes staged avatar reconstruction and experimental native ski/board mesh transfer. Real mixed-sport visuals and performance require gameplay validation.
 
-Official community release: https://github.com/tr1llaa/Jibbers-Mod-Studio/releases/tag/v0.4.15
+Official community release: https://github.com/tr1llaa/Jibbers-Mod-Studio/releases/tag/v0.4.16
+
+## Diagnostics update
+
+The launcher now reports stable support codes, incident IDs, operation names, version, recovery steps and sanitized tracebacks. Settings provides last-error history and diagnostic export. Reports remain local until shared; review before sharing. The menu health check observes explicit plugin load errors. The full installer includes a repaired bootstrap; existing app-only updaters do not replace it. The startup-repair directory contains the manual repair source. The 26 diagnostic regression checks require the installed portable Python dependencies and an isolated temporary JIBBERS_STUDIO_HOME; do not run them against a real user profile.

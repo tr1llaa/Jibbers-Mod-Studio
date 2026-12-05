@@ -78,7 +78,7 @@ public sealed partial class MenuPlugin {
    if(y>=485&&y<523&&x>=662&&x<960){mpShowNames=!mpShowNames;Refresh();return true;}
    return x>=22&&x<978&&y>=98&&y<650;
   }
-  if(tab==4&&(mpBrowsingSessions||uiMpTools)&&x>=22&&x<206&&y>=98&&y<136){uiMpTools=false;mpBrowsingSessions=false;index=scroll=0;Refresh();return true;}
+
   bool map=UiMapGrid,gear=UiGearGrid;if(map||gear){
    float left=map?22:266,top=map?154:268,stepX=map?321:230,stepY=map?164:128,w=map?310:220,h=map?153:120;
    if(x>=left&&x<left+3*stepX&&y>=top&&y<top+3*stepY){int c=(int)((x-left)/stepX),r=(int)((y-top)/stepY);int k=scroll+r*3+c;if((x-left)%stepX<w&&(y-top)%stepY<h&&k<labels.Count){index=k;InvokeRow();}return true;}

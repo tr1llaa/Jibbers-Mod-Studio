@@ -3,12 +3,17 @@ import io, json, os, urllib.request, urllib.parse
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageOps
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):return None
 def prepare(rows, home):
     home=Path(home).resolve(); out=home/'work/ingame-menu/ui-thumbnails';out.mkdir(parents=True,exist_ok=True)
     def save(im,dest,size):
         if min(im.size)<1 or max(im.size)>8192:return
         im=ImageOps.exif_transpose(im).convert('RGB');im.thumbnail(size)
-        tmp=dest.with_suffix('.tmp');im.save(tmp,'JPEG',quality=85);tmp.replace(dest)
+        import uuid
+        tmp=dest.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+        try:im.save(tmp,'JPEG',quality=85);tmp.replace(dest)
+        finally:tmp.unlink(missing_ok=True)
     try:
         steam=Path(os.environ.get('ProgramFiles(x86)',r'C:\Program Files (x86)'))/'Steam/appcache/librarycache/5430710'
         if not (out/'demo.jpg').exists():
@@ -28,10 +33,10 @@ def prepare(rows, home):
         dest=out/f'mod-{mid}.jpg'
         if dest.exists():return
         url=meta.get(mid,'');parsed=urllib.parse.urlparse(url)
-        if parsed.scheme=='https' and parsed.hostname=='thumb.modcdn.io' and not parsed.username and not parsed.password:
+        if parsed.scheme=='https' and parsed.hostname=='thumb.modcdn.io' and parsed.port in (None,443) and not parsed.username and not parsed.password:
             try:
                 req=urllib.request.Request(url,headers={'User-Agent':'Jibbers Mod Studio'})
-                with urllib.request.urlopen(req,timeout=3) as resp:
+                with urllib.request.build_opener(NoRedirect()).open(req,timeout=2) as resp:
                     final=urllib.parse.urlparse(resp.geturl())
                     if final.scheme!='https' or final.hostname!='thumb.modcdn.io':raise ValueError('Unexpected thumbnail host')
                     blob=resp.read(1024*1024+1)
@@ -48,5 +53,5 @@ def prepare(rows, home):
                     with Image.open(p) as im:save(im,dest,(384,384))
                     if dest.exists():return
             except (OSError,ValueError):pass
-    with ThreadPoolExecutor(max_workers=6) as pool:list(pool.map(fetch,sorted(ids)[:60]))
+    with ThreadPoolExecutor(max_workers=6) as pool:list(pool.map(fetch,sorted(ids)[:36]))
     return sum(1 for p in out.glob('*.jpg'))
