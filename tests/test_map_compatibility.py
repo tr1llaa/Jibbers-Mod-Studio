@@ -1,4 +1,4 @@
-﻿import base64,gzip,io,json,sys,tempfile,unittest
+import base64,gzip,io,json,sys,tempfile,unittest
 from pathlib import Path
 from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'jibbers-hub'))
@@ -39,13 +39,31 @@ class MapCompatibility(unittest.TestCase):
     def test_missing_mesh(self):
         doc,_,_=self.fixture(); doc=maps._legacy_document(doc,convert=True)
         c=doc['chunks']['value-0']
-        c['custom-objects']={'value-0':{'parts':{'value-0':{'mesh':'Models/missing/mesh'}},'colliders':{'value-0':{'shape':3,'mesh-ref':'Models/missing/c0'},'value-1':{'shape':2,'mesh-ref':'studio-rail'}}}}
+        c['custom-objects']={'value-0':{'parts':{'value-0':{'mesh':'Models/missing/mesh','materials':{}}},'colliders':{'value-0':{'shape':3,'mesh-ref':'Models/missing/c0'},'value-1':{'shape':2,'mesh-ref':'studio-rail'}}}}
         result=self.inspect(doc);self.assertEqual(result['error'],'missing-mesh')
         self.assertEqual([r['kind'] for r in result['missing_meshes']],['render','collision'])
         self.assertIn('Models/missing/c0',result['message'])
         self.assertEqual(classify(RuntimeError(result['message']))[0],'JMS-MAP-04')
         doc['mesh-library']={'Models/missing/mesh':{},'Models/missing/c0':{}}
         self.assertTrue(self.inspect(doc)['ok'])
+    def test_modern_versions(self):
+        for version in ('0.4','0.5','0.5.1'):
+            doc,_,_=self.fixture(); doc=maps._legacy_document(doc,convert=True)
+            doc['version']=version
+            if version=='0.5.1':doc['material-library']={}
+            result=self.inspect(doc)
+            self.assertTrue(result['ok'],result)
+            self.assertEqual(result['version'],version)
+    def test_existing_v05_preflight_unchanged(self):
+        doc,_,_=self.fixture();doc=maps._legacy_document(doc,convert=True)
+        doc['chunks']['value-0']['snow-mask']={}
+        self.assertTrue(self.inspect(doc)['ok'])
+    def test_unknown_material_reference(self):
+        doc,_,_=self.fixture();doc=maps._legacy_document(doc,convert=True)
+        doc['version']='0.5.1'
+        doc['material-library']={'x':{}}
+        doc['chunks']['value-0']['custom-objects']={'value-0':{'parts':{'value-0':{'mesh':'m','materials':{'value-0':'x'}}}}}
+        self.assertFalse(self.inspect(doc)['ok'])
     def test_unsupported_version(self):
         doc,_,_=self.fixture();doc['version']='0.9'
         result=self.inspect(doc);self.assertEqual(result['error'],'unsupported-version')

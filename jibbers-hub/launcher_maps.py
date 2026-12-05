@@ -99,6 +99,8 @@ PYLIBS = pathlib.Path(os.environ.get('KW_PYLIBS') or (PROJECT / 'pylibs'))
 DEFAULT_WORK = HUB / 'hub-data' / 'map-work'
 
 MAP_VERSION = '0.5'
+# Published compatible schema families, not mod.io release version numbers.
+MODERN_VERSIONS = frozenset(('0.4', '0.5', '0.5.1'))
 INSTALL_FILES = ('level3', 'sharedassets1.assets', 'sharedassets3.assets')
 MIN_BYTES = {'level3': 1 << 20, 'sharedassets1.assets': 10 << 20,
              'sharedassets3.assets': 10 << 20}
@@ -379,6 +381,60 @@ def _legacy_document(doc, convert=False):
     return doc
 
 
+def _validate_modern_layout(doc):
+    """Verify the structures the existing converter consumes; preserve all source fields.
+
+    0.4 and inline-material 0.5.1 exports use the same indexed chunks, compressed
+    terrain, inline material dictionaries, mesh library and texture library.
+    Refuse unfamiliar material representations rather than silently dropping them.
+    """
+    if doc.get('version') not in MODERN_VERSIONS:
+        raise ValueError('unrecognized modern version')
+    chunks = _indexed(doc.get('chunks'), doc.get('chunks-count'), 'chunks')
+    if not chunks:
+        raise ValueError('no terrain chunks')
+    _indexed(doc.get('spawnpoints'), doc.get('spawnpoints-count'), 'spawnpoints')
+    for k in ('mesh-library','texture-library'):
+        if not isinstance(doc.get(k),dict):
+            raise ValueError(f'{k} must be an object')
+    if doc.get('material-library') and not isinstance(doc['material-library'],dict):
+        raise ValueError('material-library must be an object')
+    for ck,c in chunks.items():
+        n=c['heightmap-resolution']
+        if type(n) is not int or n < 17 or n > 4097 or (n-1)%16 or ((n-1)//16)&(((n-1)//16)-1):
+            raise ValueError(f'{ck}: unsupported terrain resolution {n}')
+        for field in ('position-','size-'):
+            for axis in 'xyz':
+                v=c[field+axis]
+                if type(v) not in (int,float) or not math.isfinite(v) or (field=='size-' and v<=0):
+                    raise ValueError(f'{ck}: invalid terrain transform')
+        for mk in ('snow-mask','snow-mask-2'):
+            mask=c.get(mk,{})
+            if mk=='snow-mask-2' and not mask:
+                continue
+            if not isinstance(mask,dict) or not {'format','width','height','data','linear'}<=mask.keys() or mask['format']!=4 or mask.get('mipmaps') or mask.get('encoding')!='png':
+                raise ValueError(f'{ck}/{mk}: unsupported compressed snow-mask layout')
+        for collection in ('objects','custom-objects','tree-prototypes'):
+            if collection not in c:
+                if collection=='objects' or collection=='tree-prototypes':
+                    continue
+                raise ValueError(f'{ck}: missing {collection}')
+            items=c[collection]
+            if not isinstance(items,dict):
+                raise ValueError(f'{ck}/{collection}: expected indexed object')
+            if collection=='objects':
+                continue
+            for ok,obj in items.items():
+                if not isinstance(obj,dict) or not isinstance(obj.get('parts'),dict):
+                    raise ValueError(f'{ck}/{collection}/{ok}: invalid parts')
+                for pk,part in obj['parts'].items():
+                    if not isinstance(part,dict) or not isinstance(part.get('materials'),dict):
+                        raise ValueError(f'{ck}/{collection}/{ok}/{pk}: unsupported material representation')
+                    for material in part['materials'].values():
+                        if not isinstance(material,dict):
+                            raise ValueError(f'{ck}/{collection}/{ok}/{pk}: material reference not inline; export needs a material-library adapter')
+
+
 def _missing_meshes(doc):
     """Report exact references and indexed locations before any Unity build."""
     library = doc['mesh-library']
@@ -429,9 +485,9 @@ def inspect_map(path, hash_file=True):
             except (ValueError, TypeError, KeyError, AttributeError, OSError) as exc:
                 return _refuse('legacy-schema',f'Unsupported legacy .jbrmap schema: {exc}',version=ver,source=str(p),map_id=map_id,name=map_name)
             return _result(ok=True,supported=True,source=str(p),name=map_name,map_id=map_id,version=ver,chunks=1,size=size,terrain_resolution=resolution,md5=_md5(p) if hash_file else None,adapter='legacy-v02')
-        if ver != MAP_VERSION:
+        if ver not in MODERN_VERSIONS:
             return _refuse('unsupported-version',
-                           'unsupported .jbrmap version %r (this launcher supports v0.5 and validated v0.2 maps)' % ver,
+                           'unsupported .jbrmap version %r (validated schemas: 0.2, 0.4, 0.5, 0.5.1)' % ver,
                            version=ver, source=str(p), map_id=map_id, name=map_name)
         required = [b'"chunks"', b'"custom-objects"', b'"mesh-library"',
                     b'"texture-library"', b'"spawnpoints"',
@@ -440,7 +496,7 @@ def inspect_map(path, hash_file=True):
         missing = [k.decode() for k in required if m.find(k) < 0]
         if missing:
             return _refuse('missing-schema-keys',
-                           'version 0.5 map is missing required keys: %s' % ', '.join(missing),
+                           'Map version %s is missing required keys: %s' % (ver, ', '.join(missing)),
                            version=ver, source=str(p), map_id=map_id, name=map_name)
         cc = _re_first(rb'"chunks-count"\s*:\s*(\d+)', head)
         chunks = int(cc) if cc else None
@@ -463,6 +519,8 @@ def inspect_map(path, hash_file=True):
             if not isinstance(c.get('terrain-data'), str) or not c['terrain-data'].startswith('H4sI'):
                 return _refuse('terrain-encoding', f'chunk {i} terrain-data is not base64-gzip')
         try:
+            if ver != MAP_VERSION:
+                _validate_modern_layout(doc)
             missing_refs = _missing_meshes(doc)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             return _refuse('missing-schema-keys',f'Invalid map mesh schema: {exc}',version=ver,source=str(p),map_id=map_id,name=map_name)
@@ -477,9 +535,9 @@ def inspect_map(path, hash_file=True):
         if b'H4sI' not in seg:
             return _refuse('terrain-encoding',
                            'terrain-data is not base64-gzip (H4sI...); this is not the '
-                           'v0.5 terrain encoding', version=ver, map_id=map_id, name=map_name)
+                           'supported compressed terrain encoding', version=ver, map_id=map_id, name=map_name)
         if m.find(b'"snow-mask"') < 0:
-            return _refuse('missing-schema-keys', 'version 0.5 map has no "snow-mask" data',
+            return _refuse('missing-schema-keys', 'map has no "snow-mask" data',
                            version=ver, map_id=map_id, name=map_name)
         for key in (b'"terrain-data"', b'"snow-mask"'):
             if _count(m, key, chunks) < chunks:
@@ -492,7 +550,8 @@ def inspect_map(path, hash_file=True):
         md5 = _md5(p) if hash_file else None
         return _result(ok=True, supported=True, source=str(p), name=map_name,
                        map_id=map_id, version=ver, chunks=chunks, size=size,
-                       terrain_resolution=resolution, md5=md5)
+                       terrain_resolution=resolution, md5=md5,
+                       schema='modern-inline')
     finally:
         m.close()
         fh.close()
