@@ -612,7 +612,7 @@ for c in ([] if 'lights' in SKIP else j['chunks'].values()):
             lo.m_Enabled=False;light_enabled+=0;light_suppressed+=int(not safe)
             lo.m_Type = typ if typ in (0,2) else 0
             lo.m_Color.r = lt['color-r']; lo.m_Color.g = lt['color-g']; lo.m_Color.b = lt['color-b']; lo.m_Color.a = 1.0
-            lo.m_Intensity = max(0,min(intensity,10)) if math.isfinite(intensity) else 0; lo.m_Range = max(.01,min(radius,40)) if math.isfinite(radius) else .01
+            lo.m_Intensity = max(0,min(intensity,120)) if math.isfinite(intensity) else 0; lo.m_Range = max(.01,min(radius,80)) if math.isfinite(radius) else .01
             lo.m_SpotAngle = lt['spot-angle']; lo.m_InnerSpotAngle = lt['inner-spot-angle']
             lo.m_Shadows.m_Type = lt['shadows']; lo.m_Shadows.m_Strength = lt['shadow-strength']
             lo.m_CullingMask.m_Bits = 0xFFFFFFFF

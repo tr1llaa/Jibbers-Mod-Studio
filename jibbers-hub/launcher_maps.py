@@ -862,7 +862,7 @@ def build_bundle(mid, src, game_data, work, log=print, name=None, timeout=3600,
             'bundle_dir': str(bdir), 'reused': False}
 
 
-IMPORTER_REVISION='scenery-material-5-night-lights'
+IMPORTER_REVISION='scenery-material-6-night-lights'
 
 def load_bundle(work, src_md5, verify=True):
     bdir = pathlib.Path(work) / 'bundles' / src_md5[:12]

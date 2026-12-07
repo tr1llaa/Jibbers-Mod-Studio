@@ -35,6 +35,7 @@ public sealed partial class MenuPlugin {
     dayBaseT=dayEnv.dayNightT;dayBaseSpeed=dayEnv.timeFlowSpeed;dayPendingT=null;
     if(!float.IsFinite(dayBaseT)||!float.IsFinite(dayBaseSpeed)){dayFailed=true;L.LogWarning("DAYNIGHT_INVALID_BASE");return;}
     dayNextLog=0;
+    if(Environment.GetEnvironmentVariable("JIBBERS_NIGHT_TEST_PHASE")=="1"){dayPendingT=.82f;dayHold=true;}
     L.LogInfo($"DAYNIGHT_BASE fixed={dayBaseFixed} update={dayBaseUpdate} t={dayBaseT:R} speed={dayBaseSpeed:R} skyStates={dayEnv.skyStates?.Length ?? 0}");
    }
    if(!dayEnabled)return;
